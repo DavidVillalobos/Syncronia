@@ -316,8 +316,8 @@ function renderDeviceList(){
 async function sendDevice(instance,value){
  if(deviceBusy||!currentDevice)return
  deviceBusy=true;deviceMessage('Enviando comando…')
- try{const result=await api('device-control',{id:currentDevice,instance,value});deviceMessage(result.message)}
- catch(e){deviceMessage(e.message)}
+ try{const result=await api('device-control',{id:currentDevice,instance,value});deviceMessage(result.message);return true}
+ catch(e){deviceMessage(e.message);return false}
  finally{deviceBusy=false}
 }
 const rgbValue=hex=>parseInt(hex.slice(1),16)
@@ -329,6 +329,7 @@ async function openDevice(id){
   currentDetail=detail
   $('device-list').style.display='none';$('device-panel').style.display='block'
   $('device-title').textContent=detail.name;$('device-model').textContent=detail.sku
+  $('device-power').dataset.on='false';$('device-power').textContent='Encender / apagar (estado desconocido)'
   const has=cap=>detail.capabilities.includes(cap)
   $('power-card').hidden=!has('powerSwitch')
   $('basic-card').hidden=!has('colorRgb')&&!has('brightness')
@@ -356,9 +357,10 @@ async function openDevice(id){
 }
 $('device-power').onclick=async()=>{
  const button=$('device-power'),isOn=button.dataset.on==='true'
- await sendDevice('powerSwitch',!isOn)
- button.dataset.on=String(!isOn)
- button.textContent=!isOn?'Apagar':'Encender'
+ if(await sendDevice('powerSwitch',!isOn)){
+  button.dataset.on=String(!isOn)
+  button.textContent=!isOn?'Apagar':'Encender'
+ }
 }
 $('device-brightness').oninput=e=>$('brightness-value').textContent=e.target.value
 $('apply-basic').onclick=async()=>{
