@@ -42,11 +42,39 @@ body{display:flex;flex-direction:column;height:100dvh}
 #lights label{padding:5px 8px;font-size:13px}
 @media(max-height:740px){body{padding:8px 2vw}section,footer{margin:7px 0}#grid{gap:6px}.pad{padding:12px 3px 4px;font-size:17px}.pad small{font-size:11px}kbd{top:4px;left:6px}}
 @media(max-width:600px){strong{font-size:12px}.pad{font-size:13px;padding-top:20px}#grid{gap:4px}}
+
+/* Syncronia shell: navigation is independent of the Launchpad state. */
+body{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:210px minmax(0,1fr);height:100dvh}
+#sidebar{grid-row:1;background:#171922;border-right:1px solid #303440;padding:22px 12px;display:flex;flex-direction:column;gap:8px}
+#sidebar h2{font-size:18px;margin:0 8px 24px}
+#sidebar button{text-align:left;border:0;background:transparent;width:100%}
+#sidebar button.active{background:#34334d;color:#c9bbff}
+#workspace{min-width:0;min-height:0;display:flex;flex-direction:column;padding:2vh 3vw;overflow-y:auto}
+#launchpad-view{display:flex;flex-direction:column;flex:1;min-height:0}
+#device-view{display:none;max-width:900px;margin:10px auto 30px;width:100%}
+#device-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+#device-list button{text-align:left;min-height:80px}
+#device-panel{display:none}
+.device-card{background:#1c1f2a;border:1px solid #373a46;border-radius:14px;padding:20px;margin:16px 0}
+.device-card h3{margin-top:0}
+.device-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.device-row label{flex:1}
+.device-row input[type=range],.device-row input[type=color]{width:100%}
+#segment-editor{display:flex;gap:8px;flex-wrap:wrap}
+#segment-editor label{display:grid;gap:5px;text-align:center;min-width:50px}
+#segment-editor input{padding:1px;width:46px;height:36px}
+#device-notice{color:#b3bad0}
+@media(max-width:700px){body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#sidebar{grid-row:auto;flex-direction:row;align-items:center;padding:7px;overflow-x:auto}#sidebar h2{font-size:14px;margin:0 10px 0 0}#sidebar button{width:auto;white-space:nowrap;font-size:12px}#workspace{padding:12px}#grid{min-height:380px}}
 </style>
-<header><h1>Syncronia <small> / LAUNCHPAD DIY</small></h1><button id="settings">⚙ Ajustes</button></header>
+<aside id="sidebar"><h2>◈ Syncronia</h2><button id="nav-launchpad" class="active">▦ Launchpad</button><button id="nav-devices">◉ Devices</button></aside><main id="workspace"><div id="launchpad-view"><header><h1>Syncronia <small> / LAUNCHPAD DIY</small></h1><button id="settings">⚙ Ajustes</button></header>
 <section><small>LUCES</small><div id="lights"></div><button id="all">Todas</button></section>
 <div id="grid"></div>
-<footer><button id="shift" aria-pressed="false">⇧ Shift · Editar</button><div id="status" role="status"></div><small>Shift + pad para configurar</small></footer>
+<footer><button id="shift" aria-pressed="false">⇧ Shift · Editar</button><div id="status" role="status"></div><small>Shift + pad para configurar</small></footer></div>
+<div id="device-view"><header><h1>Devices</h1><button id="device-refresh">Actualizar dispositivos</button></header><p>Control estático independiente del Launchpad. Cada dispositivo muestra únicamente las funciones que anuncia Govee.</p><div id="device-list"></div><div id="device-panel"><button id="device-back">← Dispositivos</button><h2 id="device-title"></h2><small id="device-model"></small>
+<div id="power-card" class="device-card"><h3>Encendido</h3><button id="device-power">Encender / apagar</button></div>
+<div id="basic-card" class="device-card"><h3>Color básico</h3><div class="device-row"><label>Color<input type="color" id="device-color" value="#9b82ff"></label><label>Brillo: <span id="brightness-value">70</span>%<input type="range" id="device-brightness" min="0" max="100" value="70"></label></div><button id="apply-basic">Aplicar color y brillo</button></div>
+<div id="segment-card" class="device-card"><h3>Color por segmentos</h3><p>Elige colores individuales para crear un gradiente estático.</p><div id="segment-editor"></div><button id="apply-segments">Aplicar segmentos</button></div>
+<div id="scene-card" class="device-card"><h3>Escenas</h3><label>Escena disponible<select id="device-scenes"></select></label><button id="apply-scene">Aplicar escena</button></div></div><p id="device-notice" role="status"></p></div></main>
 <dialog id="editor"><form id="mapping">
 <header><h2 id="title"></h2><button type="button" id="reload">Actualizar</button></header>
 <label>Tipo de efecto<select id="kind"><option value="diyScene">DIY</option><option value="snapshot">Snapshot por nombre</option></select></label>
@@ -260,5 +288,96 @@ api('state').then(data=>{
  state=data;refresh();tell('Marca las luces que quieres controlar.')
  if(!Object.keys(state.lights).length){tell('Buscando luces en Govee…');sync()}
 }).catch(e=>tell(e.message))
+
+let currentDevice=null, currentDetail=null, deviceBusy=false
+function page(name){
+ const launchpad=name==='launchpad'
+ $('launchpad-view').style.display=launchpad?'flex':'none'
+ $('device-view').style.display=launchpad?'none':'block'
+ $('nav-launchpad').classList.toggle('active',launchpad)
+ $('nav-devices').classList.toggle('active',!launchpad)
+ if(!launchpad)renderDeviceList()
+}
+$('nav-launchpad').onclick=()=>page('launchpad')
+$('nav-devices').onclick=()=>page('devices')
+$('device-refresh').onclick=()=>renderDeviceList()
+$('device-back').onclick=()=>{currentDevice=null;$('device-panel').style.display='none';$('device-list').style.display='grid'}
+function deviceMessage(message){$('device-notice').textContent=message}
+function renderDeviceList(){
+ $('device-list').replaceChildren()
+ $('device-list').style.display='grid';$('device-panel').style.display='none'
+ for(const [id,light] of Object.entries(state.lights)){
+  const btn=node('button',light.name+' · '+light.sku)
+  btn.onclick=()=>openDevice(id)
+  $('device-list').append(btn)
+ }
+ if(!Object.keys(state.lights).length)$('device-list').append(node('p','Añade luces desde Ajustes en Launchpad.'))
+}
+async function sendDevice(instance,value){
+ if(deviceBusy||!currentDevice)return
+ deviceBusy=true;deviceMessage('Enviando comando…')
+ try{const result=await api('device-control',{id:currentDevice,instance,value});deviceMessage(result.message)}
+ catch(e){deviceMessage(e.message)}
+ finally{deviceBusy=false}
+}
+const rgbValue=hex=>parseInt(hex.slice(1),16)
+async function openDevice(id){
+ currentDevice=id;currentDetail=null;deviceMessage('Consultando capacidades…')
+ try{
+  const detail=await api('device-detail',{id})
+  if(currentDevice!==id)return
+  currentDetail=detail
+  $('device-list').style.display='none';$('device-panel').style.display='block'
+  $('device-title').textContent=detail.name;$('device-model').textContent=detail.sku
+  const has=cap=>detail.capabilities.includes(cap)
+  $('power-card').hidden=!has('powerSwitch')
+  $('basic-card').hidden=!has('colorRgb')&&!has('brightness')
+  $('device-color').disabled=!has('colorRgb')
+  $('device-brightness').disabled=!has('brightness')
+  $('apply-basic').disabled=!has('colorRgb')&&!has('brightness')
+  $('segment-card').hidden=!has('segmentedColorRgb')||!detail.segments.length
+  $('scene-card').hidden=!Object.values(detail.scenes).some(options=>options.length)
+  $('segment-editor').replaceChildren()
+  for(const i of detail.segments){
+   const label=node('label',''+i), picker=node('input','')
+   picker.type='color';picker.value='#9b82ff';picker.dataset.segment=i
+   label.append(picker);$('segment-editor').append(label)
+  }
+  const select=$('device-scenes');select.replaceChildren()
+  for(const [instance,options] of Object.entries(detail.scenes)){
+   for(const option of options){
+    const entry=new Option(option.name||String(option.value),'')
+    entry.dataset.instance=instance;entry._sceneValue=option.value
+    select.add(entry)
+   }
+  }
+  deviceMessage('Capacidades cargadas. El estado inicial físico no ha sido consultado.')
+ }catch(e){deviceMessage(e.message)}
+}
+$('device-power').onclick=async()=>{
+ const button=$('device-power'),isOn=button.dataset.on==='true'
+ await sendDevice('powerSwitch',!isOn)
+ button.dataset.on=String(!isOn)
+ button.textContent=!isOn?'Apagar':'Encender'
+}
+$('device-brightness').oninput=e=>$('brightness-value').textContent=e.target.value
+$('apply-basic').onclick=async()=>{
+ if(!currentDetail)return
+ if(currentDetail.capabilities.includes('colorRgb'))await sendDevice('colorRgb',rgbValue($('device-color').value))
+ if(currentDetail.capabilities.includes('brightness'))await sendDevice('brightness',Number($('device-brightness').value))
+}
+$('apply-segments').onclick=async()=>{
+ const groups=new Map()
+ for(const input of $('segment-editor').querySelectorAll('input')){
+  const value=rgbValue(input.value)
+  if(!groups.has(value))groups.set(value,[])
+  groups.get(value).push(Number(input.dataset.segment))
+ }
+ for(const [rgb,segment] of groups)await sendDevice('segmentedColorRgb',{segment,rgb})
+}
+$('apply-scene').onclick=()=>{
+ const option=$('device-scenes').selectedOptions[0]
+ if(option)sendDevice(option.dataset.instance,option._sceneValue)
+}
 </script>
 </html>
