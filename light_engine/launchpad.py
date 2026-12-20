@@ -59,9 +59,85 @@ class Board:
             catalog[device.device_id] = names
         self.snapshots = catalog
 
+    def device_detail(self, key):
+        """Live capability descriptor for the manually registered device."""
+        light = self.state["lights"].get(key)
+        if not light:
+            raise ValueError("Dispositivo no encontrado.")
+        raw, _, _ = self.client.get_devices()
+        item = next((d for d in raw if d.get("device") == key and d.get("sku") == light["sku"]), None)
+        if item is None:
+            raise ValueError("La API de Govee no devolvió capacidades para esta luz.")
+        capabilities = item.get("capabilities") or []
+        supported = {}
+        for cap in capabilities:
+            supported[cap.get("instance", "")] = cap.get("parameters") or {}
+        segment_ranges = []
+        for instance in ("segmentedColorRgb", "segmentedBrightness"):
+            for field in supported.get(instance, {}).get("fields", []):
+                if field.get("fieldName") == "segment":
+                    bounds = field.get("elementRange") or {}
+                    if isinstance(bounds.get("min"), int) and isinstance(bounds.get("max"), int):
+                        segment_ranges.append([bounds["min"], bounds["max"]])
+        segments = list(range(*[segment_ranges[0][0], segment_ranges[0][1] + 1])) if segment_ranges and segment_ranges[0][1] - segment_ranges[0][0] < 64 else []
+        return {"id": key, "name": light["name"], "sku": light["sku"],
+                "capabilities": list(supported), "segments": segments,
+                "scenes": {i: supported[i].get("options", [])
+                           for i in ("lightScene", "diyScene", "snapshot") if i in supported}}
+
+    def device_control(self, body):
+        key = body.get("id")
+        detail = self.device_detail(key)
+        instance = body.get("instance")
+        allowed = {
+            "powerSwitch": "devices.capabilities.on_off",
+            "brightness": "devices.capabilities.range",
+            "colorRgb": "devices.capabilities.color_setting",
+            "segmentedColorRgb": "devices.capabilities.segment_color_setting",
+            "segmentedBrightness": "devices.capabilities.segment_color_setting",
+            "lightScene": "devices.capabilities.dynamic_scene",
+            "diyScene": "devices.capabilities.dynamic_scene",
+            "snapshot": "devices.capabilities.dynamic_scene",
+        }
+        if instance not in allowed or instance not in detail["capabilities"]:
+            raise ValueError("La luz no anuncia esta capacidad.")
+        value = body.get("value")
+        if instance == "powerSwitch":
+            if type(value) is not bool:
+                raise ValueError("Encendido inválido.")
+            value = int(value)
+        elif instance == "brightness":
+            if type(value) is not int or not 0 <= value <= 100:
+                raise ValueError("Brillo fuera de rango.")
+        elif instance == "colorRgb":
+            if type(value) is not int or not 0 <= value <= 0xFFFFFF:
+                raise ValueError("Color inválido.")
+        elif instance in ("segmentedColorRgb", "segmentedBrightness"):
+            if not isinstance(value, dict) or not isinstance(value.get("segment"), list):
+                raise ValueError("Segmentos inválidos.")
+            indexes = value["segment"]
+            if not indexes or not detail["segments"] or any(type(n) is not int or n not in detail["segments"] for n in indexes):
+                raise ValueError("Índices de segmento fuera de rango o desconocidos.")
+            field = "rgb" if instance == "segmentedColorRgb" else "brightness"
+            amount = value.get(field)
+            limit = 0xFFFFFF if field == "rgb" else 100
+            if type(amount) is not int or not 0 <= amount <= limit:
+                raise ValueError("Valor de segmento inválido.")
+            value = {"segment": sorted(set(indexes)), field: amount}
+        else:
+            options = detail["scenes"].get(instance, [])
+            if not any(option.get("value") == value for option in options):
+                raise ValueError("Selecciona una escena anunciada por Govee.")
+        self.client.control(detail["sku"], key, allowed[instance], instance, value)
+        return {"ok": True, "message": "Comando aceptado por Govee; estado físico no confirmado."}
+
     def request(self, action, body):
         lights = self.state["lights"].copy()
         pads = self.state["pads"].copy()
+        if action == "device-detail":
+            return self.device_detail(body.get("id"))
+        if action == "device-control":
+            return self.device_control(body)
         if action == "state":
             return self.state
         if action == "snapshots":
