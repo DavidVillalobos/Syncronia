@@ -18,6 +18,7 @@ class Board:
         self.path = path
         self.catalog = {}
         self.device_profiles = {}
+        self.device_scenes = {}
         self.device_profiles_time = 0
         self.snapshots = None
         self.catalog_time = {}
@@ -71,10 +72,32 @@ class Board:
             raw, _, _ = self.client.get_devices()
             self.device_profiles = {(d.get("device"), d.get("sku")): d for d in raw}
             self.device_profiles_time = now
+            self.device_scenes.clear()
         item = self.device_profiles.get((key, light["sku"]))
         if item is None:
             raise ValueError("La API de Govee no devolvió capacidades para esta luz.")
         capabilities = item.get("capabilities") or []
+        # Scene catalogs can be separate from the device capability response.
+        if key not in self.device_scenes:
+            found = {}
+            for getter in (self.client.get_scenes, self.client.get_diy_scenes):
+                try:
+                    payload, _, _ = getter(light["sku"], key)
+                    for cap in payload.get("capabilities", []):
+                        if cap.get("type") != "devices.capabilities.dynamic_scene":
+                            continue
+                        instance = cap.get("instance")
+                        if instance not in ("lightScene", "diyScene", "snapshot"):
+                            continue
+                        options = (cap.get("parameters") or {}).get("options") or []
+                        if isinstance(options, list):
+                            found.setdefault(instance, []).extend(
+                                o for o in options if isinstance(o, dict) and "value" in o
+                            )
+                except Exception:
+                    # Catalog failure should not disable basic controls.
+                    continue
+            self.device_scenes[key] = found
         supported = {}
         for cap in capabilities:
             supported[cap.get("instance", "")] = cap.get("parameters") or {}
@@ -85,11 +108,21 @@ class Board:
                     bounds = field.get("elementRange") or {}
                     if isinstance(bounds.get("min"), int) and isinstance(bounds.get("max"), int):
                         segment_ranges.append([bounds["min"], bounds["max"]])
-        segments = list(range(*[segment_ranges[0][0], segment_ranges[0][1] + 1])) if segment_ranges and segment_ranges[0][1] - segment_ranges[0][0] < 64 else []
+        segments = (list(range(segment_ranges[0][0], segment_ranges[0][1] + 1))
+                    if segment_ranges and 0 <= segment_ranges[0][1] - segment_ranges[0][0] < 64 else [])
+        scenes = {}
+        for instance in ("lightScene", "diyScene", "snapshot"):
+            options = supported.get(instance, {}).get("options", [])
+            merged = [o for o in options if isinstance(o, dict) and "value" in o]
+            for option in self.device_scenes.get(key, {}).get(instance, []):
+                if option not in merged:
+                    merged.append(option)
+            if merged:
+                scenes[instance] = merged
+                supported.setdefault(instance, {})
         return {"id": key, "name": light["name"], "sku": light["sku"],
                 "capabilities": list(supported), "segments": segments,
-                "scenes": {i: supported[i].get("options", [])
-                           for i in ("lightScene", "diyScene", "snapshot") if i in supported}}
+                "scenes": scenes}
 
     def device_control(self, body):
         key = body.get("id")
@@ -153,6 +186,7 @@ class Board:
         if action == "sync":
             self.snapshots = None
             self.device_profiles.clear()
+            self.device_scenes.clear()
             for device in DeviceRegistry(self.client).refresh():
                 if device.device_id and device.sku:
                     lights.setdefault(device.device_id, dict(name=device.name, sku=device.sku))
@@ -161,6 +195,7 @@ class Board:
         if action == "device":
             self.snapshots = None
             self.device_profiles.clear()
+            self.device_scenes.clear()
             old = body.get("old")
             key, name, sku = (body[k].strip() for k in ("id", "name", "sku"))
             if not all((key, name, sku)):
