@@ -73,7 +73,7 @@ body{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:210px 
 <div id="device-view"><header><h1>Devices</h1><button id="device-refresh">Actualizar dispositivos</button></header><p>Control estático independiente del Launchpad. Cada dispositivo muestra únicamente las funciones que anuncia Govee.</p><div id="device-list"></div><div id="device-panel"><button id="device-back">← Dispositivos</button><h2 id="device-title"></h2><small id="device-model"></small>
 <div id="power-card" class="device-card"><h3>Encendido</h3><button id="device-power">Encender / apagar</button></div>
 <div id="basic-card" class="device-card"><h3>Color básico</h3><div class="device-row"><label>Color<input type="color" id="device-color" value="#9b82ff"></label><label>Brillo: <span id="brightness-value">70</span>%<input type="range" id="device-brightness" min="0" max="100" value="70"></label></div><button id="apply-basic">Aplicar color y brillo</button></div>
-<div id="segment-card" class="device-card"><h3>Color por segmentos</h3><p>Elige colores individuales para crear un gradiente estático.</p><div id="segment-editor"></div><button id="apply-segments">Aplicar segmentos</button></div>
+<div id="segment-card" class="device-card"><h3>Color por segmentos</h3><p>Elige colores individuales para crear un gradiente estático.</p><div class="device-row"><label>Inicio<input id="gradient-start" type="color" value="#395cff"></label><label>Final<input id="gradient-end" type="color" value="#ff4ea3"></label><button id="make-gradient">Generar gradiente</button></div><div id="segment-editor"></div><button id="apply-segments">Aplicar segmentos</button></div>
 <div id="scene-card" class="device-card"><h3>Escenas</h3><label>Escena disponible<select id="device-scenes"></select></label><button id="apply-scene">Aplicar escena</button></div></div><p id="device-notice" role="status"></p></div></main>
 <dialog id="editor"><form id="mapping">
 <header><h2 id="title"></h2><button type="button" id="reload">Actualizar</button></header>
@@ -156,7 +156,7 @@ async function trigger(index,shift){
  }catch(e){tell(e.message)}finally{busy=false}
 }
 document.addEventListener('keydown',e=>{
- if(e.metaKey||e.altKey||e.ctrlKey||document.querySelector('dialog[open]'))return
+ if(e.metaKey||e.altKey||e.ctrlKey||document.querySelector('dialog[open]')||$('device-view').style.display==='block')return
  const i=keys.indexOf(e.code.replace(/^(Key|Digit)/,''))
  if(i>=0&&!e.repeat)trigger(i,e.shiftKey)
  if(e.key==='Escape')toggle(false)
@@ -321,6 +321,17 @@ async function sendDevice(instance,value){
  finally{deviceBusy=false}
 }
 const rgbValue=hex=>parseInt(hex.slice(1),16)
+const hexValue=value=>'#'+Math.round(value).toString(16).padStart(6,'0')
+$('make-gradient').onclick=()=>{
+ const inputs=[...$('segment-editor').querySelectorAll('input[type=color]')]
+ const from=rgbValue($('gradient-start').value),to=rgbValue($('gradient-end').value)
+ inputs.forEach((input,i)=>{
+  const t=inputs.length<2?0:i/(inputs.length-1)
+  const mix=shift=>Math.round(((from>>shift)&255)*(1-t)+((to>>shift)&255)*t)
+  input.value=hexValue((mix(16)<<16)|(mix(8)<<8)|mix(0))
+ })
+ deviceMessage('Gradiente generado. Pulsa Aplicar segmentos para enviarlo.')
+}
 async function openDevice(id){
  currentDevice=id;currentDetail=null;deviceMessage('Consultando capacidades…')
  try{
