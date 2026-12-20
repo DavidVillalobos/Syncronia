@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syncronia · Launchpad DIY</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:2vh 4vw;max-width:1220px;background:#101116;color:#f6f6fd;font:15px system-ui}
+header,section,footer,#lights{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font-size:23px;letter-spacing:-1px;margin:0}
+h1:before{content:"▦";color:#83ffcd;margin-right:10px}
+button,label,input,select{font:inherit;color:inherit}
+button,input,select,#lights label{background:#22242d;border:1px solid #373a46;border-radius:9px;padding:10px 14px}
+button,#lights label{cursor:pointer}
+button:hover,button:focus-visible{border-color:white;filter:brightness(1.2)}
+button:active{transform:scale(.97)}
+button[aria-pressed=true],.primary,#lights label:has(:checked){color:#10231b;background:#86f5cc}
+input{accent-color:#126145}
+section{margin:2vh 0}
+small,footer,p{color:#aeb2c3;font-size:13px}
+#grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,1vw,14px)}
+strong{text-align:center;color:var(--c);letter-spacing:1px}
+.pad{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:clamp(86px,14vh,160px);font-size:clamp(14px,2vw,23px);font-weight:650;background:color-mix(in srgb,var(--c) 13%,#15161d);border-color:color-mix(in srgb,var(--c) 42%,#15161d);color:var(--c);border-radius:14px;padding:22px 6px 10px}
+.pad.live{box-shadow:inset 0 0 0 2px var(--c);background:color-mix(in srgb,var(--c) 26%,#15161d)}
+.pad span,.pad small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pad small{font-weight:400}
+kbd{position:absolute;left:10px;top:7px;font:12px monospace}
+footer{margin-top:14px}
+#status{color:#d3dbed;flex:1;overflow-wrap:anywhere}
+dialog{background:#181a22;color:white;border:1px solid #424554;border-radius:18px;width:min(490px,95vw);padding:24px;color-scheme:dark}
+dialog::backdrop{background:#000b}
+dialog label,input:not([type=checkbox]),select{display:block;width:100%;margin:9px 0}
+dialog h2{margin:0;font-size:20px}
+dialog p{overflow-wrap:anywhere}
+#devices{max-height:23vh;overflow:auto}
+#devices button{display:block;width:100%;text-align:left;margin-bottom:5px}
+body{display:flex;flex-direction:column;height:100dvh}
+#grid{flex:1;grid-template-rows:auto repeat(4,minmax(68px,1fr))}
+.pad{min-height:0}
+#lights{gap:5px;flex:1;max-height:18vh;overflow:auto}
+#lights label{padding:5px 8px;font-size:13px}
+@media(max-height:740px){body{padding:8px 2vw}section,footer{margin:7px 0}#grid{gap:6px}.pad{padding:12px 3px 4px;font-size:17px}.pad small{font-size:11px}kbd{top:4px;left:6px}}
+@media(max-width:600px){strong{font-size:12px}.pad{font-size:13px;padding-top:20px}#grid{gap:4px}}
+</style>
+<header><h1>Syncronia <small> / LAUNCHPAD DIY</small></h1><button id="settings">⚙ Ajustes</button></header>
+<section><small>LUCES</small><div id="lights"></div><button id="all">Todas</button></section>
+<div id="grid"></div>
+<footer><button id="shift" aria-pressed="false">⇧ Shift · Editar</button><div id="status" role="status"></div><small>Shift + pad para configurar</small></footer>
+<dialog id="editor"><form id="mapping">
+<header><h2 id="title"></h2><button type="button" id="reload">Actualizar</button></header>
+<label>Tipo de efecto<select id="kind"><option value="diyScene">DIY</option><option value="snapshot">Snapshot por nombre</option></select></label>
+<label>Nombre del pad<input id="label" maxlength="32" list="labels"></label><datalist id="labels"></datalist>
+<div id="options"></div><p></p>
+<footer><button type="button" onclick="this.closest('dialog').close()">Cancelar</button><button class="primary" id="save">Guardar pad</button></footer>
+</form></dialog>
+<dialog id="preferences">
+<header><h2>Luces</h2><button id="sync">Importar de Govee</button></header>
+<section></section><div id="devices"></div>
+<form id="device">
+<h3 id="mode"></h3>
+<label>Nombre local<input required id="alias"></label>
+<label>Modelo (SKU)<input required id="sku"></label>
+<label>ID de Govee<input required id="identifier"></label>
+<small>Los cambios no afectan a los pads. No modifica tu cuenta Govee.</small><p></p>
+<footer><button type="button" onclick="this.closest('dialog').close()">Cerrar</button><button class="primary">Guardar luz</button></footer>
+</form></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const columns=['Ambiente','Groove','Build','Drop'], colors=['#6be6ee','#ac9aff','#ffc572','#ff789a']
+const keys='1234QWERASDFZXCV'
+const presets=['Principal','Fade A','Fade B','Fade C','Flashing A','Flashing B','Flashing C']
+for(const name of presets) $('labels').append(new Option(name,name))
+let state={lights:{},pads:{}}, selected=new Set(), editing=false, busy=false, last=-1, old=null, serial=0
+const tell=message=>$('status').textContent=message
+async function api(action,data={}){
+ const response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ const result=await response.json()
+ if(!response.ok) throw Error(result)
+ return result
+}
+function node(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+function toggle(on){editing=on;$('shift').setAttribute('aria-pressed',String(on))}
+$('shift').onclick=()=>toggle(!editing)
+function refresh(){
+ $('lights').replaceChildren()
+ for(const [id,light] of Object.entries(state.lights)){
+  const label=node('label',light.name), box=node('input','')
+  label.title=light.sku+' · '+id
+  box.type='checkbox';box.checked=selected.has(id)
+  box.onchange=()=>{box.checked?selected.add(id):selected.delete(id);last=-1;draw()}
+  label.prepend(box);$('lights').append(label)
+ }
+ $('all').disabled=!Object.keys(state.lights).length
+ draw()
+}
+$('all').onclick=()=>{
+ selected=new Set(selected.size===Object.keys(state.lights).length?[]:Object.keys(state.lights))
+ last=-1;refresh()
+}
+function draw(){
+ $('all').textContent=selected.size && selected.size===Object.keys(state.lights).length?'Ninguna':'Todas'
+ $('grid').replaceChildren()
+ columns.forEach((name,i)=>{
+  const h=node('strong',name);h.style.setProperty('--c',colors[i]);$('grid').append(h)
+ })
+ Array.from(keys).forEach((key,i)=>{
+  const pad=state.pads[i], btn=node('button','')
+  const summary=pad?.effect ? (pad.effect.instance==='snapshot'?'Snapshot · ':'')+(pad.effect.name||'DIY') : 'Sin asignar'
+  btn.className='pad'+(last===i?' live':'')
+  btn.style.setProperty('--c',colors[i%4])
+  btn.append(node('kbd',key),node('span',pad?.label||presets[Math.floor(i/4)]),node('small',summary))
+  btn.onclick=e=>trigger(i,e.shiftKey)
+  $('grid').append(btn)
+ })
+}
+async function trigger(index,shift){
+ if(busy||document.querySelector('dialog[open]'))return
+ if(editing||shift){toggle(false);return edit(index)}
+ if(!selected.size)return tell('Marca una luz arriba. Puedes añadir luces en Ajustes.')
+ const ids=[...selected]
+ if(!state.pads[index]?.effect)return tell('Sin efecto. Usa Shift + pad.')
+ busy=true;tell('Enviando a '+ids.map(k=>state.lights[k].name).join(', ')+'…')
+ try{
+  const results=await api('play',{index,ids})
+  last=results.some(r=>r.includes(': ✓')) && ids.join() === [...selected].join()?index:-1
+  tell(results.join(' · '));draw()
+ }catch(e){tell(e.message)}finally{busy=false}
+}
+document.addEventListener('keydown',e=>{
+ if(e.metaKey||e.altKey||e.ctrlKey||document.querySelector('dialog[open]'))return
+ const i=keys.indexOf(e.code.replace(/^(Key|Digit)/,''))
+ if(i>=0&&!e.repeat)trigger(i,e.shiftKey)
+ if(e.key==='Escape')toggle(false)
+})
+async function edit(index,refreshList=false){
+ const token=++serial, pad=state.pads[index], modal=$('editor'), msg=modal.querySelector('p')
+ if(!modal.open){
+  $('title').textContent=columns[index%4]+' · '+keys[index]
+  $('label').value=pad?.label||presets[Math.floor(index/4)]
+  $('kind').value=pad?.effect?.instance||'diyScene'
+  modal.showModal()
+ }
+ $('reload').onclick=()=>edit(index,true)
+ $('kind').onchange=()=>edit(index)
+ const snapshot=$('kind').value==='snapshot'
+ const type=snapshot?'snapshots':'DIY'
+ $('save').disabled=true;$('options').replaceChildren();msg.textContent='Consultando '+type+'…'
+ try{
+  const data=await api(snapshot?'snapshots':'catalog',{refresh:refreshList})
+  if(token!==serial)return
+  const counts=snapshot?structuredClone(data):{}
+  if(snapshot){
+   for(const [id,names] of Object.entries(counts)){
+    data[id]={options:Object.keys(names).map(name=>({instance:'snapshot',name}))}
+   }
+  }
+  const options=[], seen=new Set(), sources=new Map()
+  const identity=o=>JSON.stringify([o.name,o.value])
+  for(const [id,entry] of Object.entries(data)){
+   const keys=new Set()
+   sources.set(id,keys)
+   for(const option of entry.options||[]){
+    const key=identity(option)
+    keys.add(key)
+    if(!seen.has(key)){seen.add(key);options.push(option)}
+   }
+  }
+  const current=(pad?.effect?.instance||'diyScene')===$('kind').value?pad?.effect:null
+  if(current&&!seen.has(identity(current)))options.unshift(current)
+  const filter=node('label','Ver catálogo de'), source=node('select','')
+  source.add(new Option('Todos los '+type+' · '+seen.size,''))
+  for(const [id,keys] of sources){
+   if(keys.size)source.add(new Option(state.lights[id].name+' · '+keys.size,id))
+  }
+  filter.append(source);$('options').append(filter)
+  const field=node('label',snapshot?'Snapshot del pad':'Efecto DIY del pad'), select=node('select','')
+  let chosen=current||null
+  function renderOptions(){
+   select.replaceChildren(new Option('Sin asignar',''))
+   const keys=sources.get(source.value)||seen
+   options.forEach((o,i)=>{
+    const active=chosen&&identity(o)===identity(chosen)
+    const listed=keys.has(identity(o))
+    if(!listed&&!active)return
+    const name=o.name||'DIY'
+    const duplicate=options.some(other=>other!==o&&other.name===o.name&&keys.has(identity(other)))
+    const suffix=listed?(duplicate?' · '+JSON.stringify(o.value):''):' (fuera del catálogo)'
+    select.add(new Option(name+suffix,String(i),false,Boolean(active)))
+   })
+  }
+  source.onchange=renderOptions
+  select.onchange=()=>{chosen=select.value===''?null:options[Number(select.value)]}
+  renderOptions()
+  field.append(select);$('options').append(field)
+  msg.textContent='El mismo efecto se enviará a todas las luces marcadas al tocar el pad.'
+  if(!options.length)msg.textContent='No se encontraron '+type+'. Revisa tus luces y actualiza.'
+  if(snapshot){
+   function coverage(){
+    const ids=selected.size?[...selected]:Object.keys(counts)
+    msg.textContent=chosen?ids.map(id=>{
+     const n=counts[id]?.[chosen.name]
+     return state.lights[id].name+': '+(n===1?'✓':n>1?'duplicado':'falta')
+    }).join(' · '):'Guarda el snapshot con el mismo nombre en cada luz. El pad solo usa las luces marcadas.'
+   }
+   select.addEventListener('change',coverage)
+   coverage()
+  }
+  const errors=Object.keys(data).filter(id=>data[id].error)
+  if(errors.length)msg.textContent+=' No se pudo actualizar: '+errors.map(id=>state.lights[id].name).join(', ')+'.'
+  $('save').disabled=false
+  $('mapping').onsubmit=async e=>{
+   e.preventDefault()
+   if(token!==serial)return
+   try{
+    state=await api('assign',{index,label:$('label').value,effect:chosen})
+    modal.close();last=-1;draw();tell('Pad guardado.')
+   }catch(err){msg.textContent=err.message}
+  }
+ }catch(e){if(token===serial)msg.textContent=e.message}
+}
+function form(id=null){
+ old=id
+ $('mode').textContent=id?'Editar luz':'Añadir luz'
+ $('alias').value=state.lights[id]?.name||''
+ $('sku').value=state.lights[id]?.sku||''
+ $('identifier').value=id||''
+}
+function devices(){
+ $('devices').replaceChildren()
+ for(const [id,l] of Object.entries(state.lights)){
+  const btn=node('button',l.name+' · '+l.sku+' · '+id)
+  btn.onclick=()=>form(id);$('devices').append(btn)
+ }
+ const add=node('button','＋ Nueva luz');add.onclick=()=>form();$('devices').append(add)
+ form()
+}
+const note=$('preferences').querySelector('p')
+$('settings').onclick=()=>{if(!busy){devices();note.textContent='';$('preferences').showModal()}}
+$('device').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  const id=$('identifier').value.trim()
+  state=await api('device',{old,id,name:$('alias').value,sku:$('sku').value})
+  if(old!==id)selected.delete(old)
+  last=-1;devices();refresh();note.textContent='Luz guardada.'
+ }catch(err){note.textContent=err.message}
+}
+async function sync(){
+ note.textContent='Importando…';$('sync').disabled=true
+ try{
+  state=await api('sync');refresh();devices()
+  note.textContent=Object.keys(state.lights).length+' luces locales.'
+  tell('Marca las luces y usa Shift + pad para asignar un DIY.')
+ }catch(e){note.textContent=e.message;tell(e.message)}
+ finally{$('sync').disabled=false}
+}
+$('sync').onclick=sync
+api('state').then(data=>{
+ state=data;refresh();tell('Marca las luces que quieres controlar.')
+ if(!Object.keys(state.lights).length){tell('Buscando luces en Govee…');sync()}
+}).catch(e=>tell(e.message))
+</script>
+</html>

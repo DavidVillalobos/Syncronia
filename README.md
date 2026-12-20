@@ -2,6 +2,8 @@
 
 Controlador modular de iluminación Govee desarrollado en Python. Diseñado para controlar dispositivos, consultar su estado, realizar diagnósticos y recopilar estadísticas desde línea de comandos.
 
+Syncronia también incluye un primer pipeline offline de audio y simulación reactiva. El análisis se ejecuta localmente; esta versión no envía estados del motor a luces físicas.
+
 La arquitectura permite incorporar posteriormente una interfaz gráfica, sincronización por BPM, Rekordbox/Ableton Link y dispositivos DMX sin modificar el núcleo del sistema.
 
 ## Requisitos
@@ -53,6 +55,8 @@ GOVEE_API_KEY=TU_API_KEY
 | Variable        | Requerida | Descripción                         |
 | --------------- | --------- | ----------------------------------- |
 | `GOVEE_API_KEY` | Sí        | API Key de Govee Developer Platform |
+
+La captura BlackHole/CoreAudio es opcional. Instala `requirements-audio.txt` para disponer de `sounddevice`; synthetic y WAV no requieren esa dependencia.
 
 ---
 
@@ -402,3 +406,70 @@ Funciones previstas:
 * Caché de dispositivos y escenas
 * Interfaz gráfica
 * Monitoreo y recuperación automática ante fallos
+
+---
+
+## Motor reactivo offline
+
+Ejecutar la fuente sintética, con dos luces simuladas y asignación configurable:
+
+```bash
+python -m light_engine reactive --source synthetic --duration 8 --roles roles.example.json
+```
+
+Reproducir un WAV PCM:
+
+```bash
+python -m light_engine reactive --source wav --wav ./musica.wav --roles roles.example.json
+```
+
+Listar entradas y capturar desde BlackHole (seleccionar el nombre o índice mostrado):
+
+```bash
+python -m light_engine audio-devices
+python -m light_engine reactive --source device --input "BlackHole 2ch" --duration 30
+```
+
+Las ventanas de audio generan timestamp, RMS, energía relativa de graves/medios/agudos, onset/transitorio, beat estimado, BPM y confianza. Los roles representan características medibles: `bass` significa energía en banda baja y no afirma detectar un instrumento bajo. Los efectos iniciales son `flash`, `pulse` y `segment_chase`. Cada luz simulada tiene perfil, rol, cantidad de segmentos y parámetros propios. Los WAV se reproducen en tiempo real; usa `--quiet` para ver solo el resumen.
+
+Pruebas offline:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Esta etapa no controla dispositivos reales. LAN y Cloud requieren un planificador de salida y validación específica para cada dispositivo; no se usa Cloud para animación por cuadro. Color Wave y Smooth Transition están declarados como extensiones pendientes y todavía no son ejecutables.
+
+## Launchpad DIY en macOS
+
+Con el entorno del proyecto instalado en `.venv` y `GOVEE_API_KEY` en
+`.env`, abre [Launchpad.command](./Launchpad.command) con doble clic o ejecuta
+`.venv/bin/python -m light_engine launchpad`. Mantén la terminal abierta;
+Control+C detiene el servidor local.
+
+1. Marca las luces arriba. **Ajustes** importa entradas de la cuenta Govee
+   (pueden incluir grupos y equipos sin DIY), o permite añadir y editar
+   nombre local, SKU e ID. Importar conserva las ediciones locales.
+2. Pulsa **Shift · Editar** y un pad, o mantén Shift al tocarlo. Escribe
+   un nombre (por ejemplo, Flashing B) y elige un único DIY para el pad. Guardar no
+   dispara el efecto. Actualizar DIY consulta de nuevo los catálogos.
+3. Toca el pad o usa las filas **1234 / QWER / ASDF / ZXCV** con la ventana
+   activa. Cada fila sigue el orden Ambiente, Groove, Build, Drop.
+   El pad envía el mismo DIY a todas las luces marcadas en ese momento.
+   El indicador confirma la respuesta de la API, no el estado físico.
+
+Los nombres y efectos se guardan en `data/launchpad.json`. La selección de
+luces empieza vacía al recargar. Usa una ventana a la vez. Los comandos pasan
+por la nube Govee en paralelo (hasta 16 luces a la vez). La latencia puede
+variar entre dispositivos; no hay sincronización
+BPM ni conexión MIDI con la FLX4.
+
+### Snapshots por nombre
+
+En Govee Home guarda un snapshot con el mismo nombre exacto en cada luz.
+En Shift + pad selecciona **Snapshot por nombre** y elige el nombre una vez.
+El filtro de catálogo no cambia los destinos. El editor muestra la cobertura
+de las luces marcadas (o de todas si no hay selección). El pad guarda solo
+el nombre y resuelve el ID de cada dispositivo antes del envío en paralelo.
+Si falta el nombre o está duplicado, omite esa luz y avisa. Tras editar
+snapshots en Govee Home, abre el editor de snapshots y pulsa **Actualizar**.
