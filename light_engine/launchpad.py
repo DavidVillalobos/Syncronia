@@ -17,6 +17,8 @@ class Board:
         self.client = client
         self.path = path
         self.catalog = {}
+        self.device_profiles = {}
+        self.device_profiles_time = 0
         self.snapshots = None
         self.catalog_time = {}
         self.workers = ThreadPoolExecutor(max_workers=16, thread_name_prefix="govee")
@@ -64,8 +66,12 @@ class Board:
         light = self.state["lights"].get(key)
         if not light:
             raise ValueError("Dispositivo no encontrado.")
-        raw, _, _ = self.client.get_devices()
-        item = next((d for d in raw if d.get("device") == key and d.get("sku") == light["sku"]), None)
+        now = time.monotonic()
+        if not self.device_profiles or now - self.device_profiles_time > 60:
+            raw, _, _ = self.client.get_devices()
+            self.device_profiles = {(d.get("device"), d.get("sku")): d for d in raw}
+            self.device_profiles_time = now
+        item = self.device_profiles.get((key, light["sku"]))
         if item is None:
             raise ValueError("La API de Govee no devolvió capacidades para esta luz.")
         capabilities = item.get("capabilities") or []
@@ -146,6 +152,7 @@ class Board:
                           self.snapshots.get(key, {}).items()} for key in lights}
         if action == "sync":
             self.snapshots = None
+            self.device_profiles.clear()
             for device in DeviceRegistry(self.client).refresh():
                 if device.device_id and device.sku:
                     lights.setdefault(device.device_id, dict(name=device.name, sku=device.sku))
@@ -153,6 +160,7 @@ class Board:
             return self.save(lights, pads)
         if action == "device":
             self.snapshots = None
+            self.device_profiles.clear()
             old = body.get("old")
             key, name, sku = (body[k].strip() for k in ("id", "name", "sku"))
             if not all((key, name, sku)):
