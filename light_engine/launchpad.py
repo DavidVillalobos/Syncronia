@@ -1,0 +1,203 @@
+"""Local, single-operator Govee DIY controller."""
+import json
+import time
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock
+
+from .controller import LightController
+from .device_registry import DeviceRegistry
+from .govee_client import GoveeClient
+
+
+class Board:
+    def __init__(self, client: GoveeClient, path: Path):
+        self.client = client
+        self.path = path
+        self.catalog = {}
+        self.snapshots = None
+        self.catalog_time = {}
+        self.workers = ThreadPoolExecutor(max_workers=16, thread_name_prefix="govee")
+        self.state = json.loads(path.read_text()) if path.exists() else {
+            "lights": {}, "pads": {}
+        }
+
+        # Older boards stored one assignment per device. Preserve the original
+        # file before promoting the first configured effect to a global pad.
+        if any("effects" in pad for pad in self.state["pads"].values()):
+            backup = path.with_suffix(".json.legacy")
+            if not backup.exists():
+                backup.write_bytes(path.read_bytes())
+            for pad in self.state["pads"].values():
+                if "effects" in pad:
+                    pad["effect"] = next(iter(pad.pop("effects").values()), None)
+            self.save(**self.state)
+
+    def save(self, lights, pads):
+        state = dict(lights=lights, pads=pads)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".json.tmp")
+        temp.write_text(json.dumps(state, ensure_ascii=False, indent=2))
+        temp.replace(self.path)
+        self.state = state
+        return state
+
+    def load_snapshots(self):
+        # Snapshot IDs belong to one device, even for identical models.
+        catalog = {}
+        for device in DeviceRegistry(self.client).refresh():
+            names = {}
+            for cap in device.capabilities:
+                if cap.instance != "snapshot":
+                    continue
+                for opt in cap.parameters.get("options") or []:
+                    name = (opt.get("name") or "").strip()
+                    if name and opt.get("value") is not None:
+                        names.setdefault(name, []).append(opt["value"])
+            catalog[device.device_id] = names
+        self.snapshots = catalog
+
+    def request(self, action, body):
+        lights = self.state["lights"].copy()
+        pads = self.state["pads"].copy()
+        if action == "state":
+            return self.state
+        if action == "snapshots":
+            self.load_snapshots()
+            return {key: {name: len(values) for name, values in
+                          self.snapshots.get(key, {}).items()} for key in lights}
+        if action == "sync":
+            self.snapshots = None
+            for device in DeviceRegistry(self.client).refresh():
+                if device.device_id and device.sku:
+                    lights.setdefault(device.device_id, dict(name=device.name, sku=device.sku))
+            self.catalog.clear()
+            return self.save(lights, pads)
+        if action == "device":
+            self.snapshots = None
+            old = body.get("old")
+            key, name, sku = (body[k].strip() for k in ("id", "name", "sku"))
+            if not all((key, name, sku)):
+                raise ValueError("Completa todos los campos.")
+            if any(k != old and k.casefold() == key.casefold() for k in lights):
+                raise ValueError("Ya existe una luz con ese ID.")
+            if old:
+                previous = lights.pop(old)
+                if old != key or previous["sku"] != sku:
+                    self.catalog.pop(old, None)
+            lights[key] = dict(name=name, sku=sku)
+            return self.save(lights, pads)
+
+        if action == "catalog":
+            def fetch(key):
+                try:
+                    payload, _, _ = self.client.get_diy_scenes(lights[key]["sku"], key)
+                    return dict(options=[
+                        opt for scene in LightController.diy_instances(payload)
+                        for opt in scene.get("options", []) if "value" in opt
+                    ])
+                except Exception as exc:
+                    return dict(error=str(exc))
+
+            now = time.monotonic()
+            pending = [key for key in lights if key not in self.catalog
+                       or body.get("refresh") or now - self.catalog_time[key] >= 60]
+            result = {key: dict(options=self.catalog.get(key, [])) for key in lights}
+            for key, entry in zip(pending, self.workers.map(fetch, pending)):
+                if "options" in entry:
+                    self.catalog[key] = entry["options"]
+                    self.catalog_time[key] = now
+                result[key].update(entry)
+            return result
+
+        index = str(body["index"])
+        if index not in map(str, range(16)):
+            raise ValueError("Pad inválido.")
+        effect = pads.get(index, {}).get("effect")
+        if action == "assign":
+            option = body["effect"]
+            if option and option.get("instance") == "snapshot":
+                name = option["name"]
+                if not any(name in names for names in (self.snapshots or {}).values()):
+                    raise ValueError("Actualiza los snapshots.")
+                option = dict(instance="snapshot", name=name)
+            elif option is not None and option != effect and not any(
+                option in options for options in self.catalog.values()
+            ):
+                raise ValueError("Actualiza la lista DIY.")
+            pads[index] = dict(label=body["label"].strip()[:32], effect=option)
+            return self.save(lights, pads)
+        if action != "play":
+            raise ValueError("Acción desconocida.")
+        ids = list(dict.fromkeys(body["ids"]))
+        if not ids or not all(k in lights for k in ids):
+            raise ValueError("Selecciona al menos una luz válida.")
+        if effect is None:
+            raise ValueError("Pad sin asignar.")
+        snapshot = effect.get("instance") == "snapshot"
+        if snapshot and self.snapshots is None:
+            self.load_snapshots()
+
+        def send(key):
+            light = lights[key]
+            try:
+                if snapshot:
+                    values = self.snapshots.get(key, {}).get(effect["name"], [])
+                    if len(values) != 1:
+                        reason = "duplicado" if values else "no disponible"
+                        return f"{light['name']}: snapshot {effect['name']} {reason}"
+                    value = values[0]
+                else:
+                    value = effect["value"]
+                self.client.control(light["sku"], key, "devices.capabilities.dynamic_scene",
+                                    "snapshot" if snapshot else "diyScene", value)
+                message = "✓ " + str(effect.get("name") or "DIY")
+            except Exception as exc:
+                message = str(exc)
+            return f"{light['name']}: {message}"
+
+        # Dispatch together, but report in selection order.
+        return list(self.workers.map(send, ids))
+
+
+def serve(client):
+    board = Board(client, Path(__file__).resolve().parents[1] / "data/launchpad.json")
+    lock = Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, data, mime="application/json", status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path != "/":
+                return self.send_error(404)
+            self.reply(Path(__file__).with_suffix(".html").read_bytes(), "text/html")
+
+        def do_POST(self):
+            if (self.headers.get("Origin") != origin or
+                    self.headers.get("Host") != origin.split("//")[1] or
+                    self.headers.get("Content-Type") != "application/json"):
+                return self.send_error(403)
+            try:
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                with lock:
+                    result = board.request(self.path[1:], body)
+                self.reply(json.dumps(result).encode())
+            except Exception as exc:
+                self.reply(json.dumps(str(exc)).encode(), status=400)
+
+    with board.workers, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        origin = f"http://127.0.0.1:{server.server_port}"
+        print(origin, flush=True)
+        webbrowser.open(origin)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

@@ -1,0 +1,18 @@
+{
+  "lights": [
+    {
+      "name": "Percussion Light",
+      "role": "percussion",
+      "segments": 15,
+      "effect": "flash",
+      "settings": { "peak": 100, "decay": 0.72, "threshold": 0.2 }
+    },
+    {
+      "name": "Melodic Light",
+      "role": "melodic",
+      "segments": 15,
+      "effect": "segment_chase",
+      "settings": { "accent": [0, 180, 255] }
+    }
+  ]
+}

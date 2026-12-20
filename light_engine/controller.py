@@ -384,6 +384,10 @@ class LightController:
         payload, latency, status = self.client.get_diy_scenes(
             device.sku, device.device_id
         )
+        return self.diy_instances(payload)
+
+    @staticmethod
+    def diy_instances(payload: dict) -> list[dict]:
         caps = payload.get("capabilities") if isinstance(payload, dict) else []
         scenes = []
         for cap in caps or []:

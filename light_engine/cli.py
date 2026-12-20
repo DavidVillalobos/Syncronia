@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("devices")
+    sub.add_parser("launchpad", help="Abrir el launchpad DIY local")
 
     p_caps = sub.add_parser("capabilities")
     p_caps.add_argument("device")
@@ -84,6 +85,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_scenes.add_argument("--broadcast-dynamic", nargs=1, metavar=("NAME"),
                           help="Search dynamic scenes (POST /device/scenes) across all entities for NAME (partial) and invoke matches in parallel")
 
+    p_reactive = sub.add_parser("reactive", help="Analyze audio and simulate reactive lighting offline")
+    p_reactive.add_argument("--source", choices=["synthetic", "wav", "device"], default="synthetic")
+    p_reactive.add_argument("--wav", help="PCM WAV file to play (required with --source wav)")
+    p_reactive.add_argument("--input", help="CoreAudio input name substring or device index; e.g. BlackHole")
+    p_reactive.add_argument("--duration", type=float, default=8.0, help="Maximum runtime in seconds")
+    p_reactive.add_argument("--roles", help="JSON configuration mapping roles/effects to simulated lights")
+    p_reactive.add_argument("--quiet", action="store_true", help="Run without per-window simulation output")
+
+    sub.add_parser("audio-devices", help="List available audio inputs (requires sounddevice)")
+
     return parser
 
 
@@ -97,6 +108,32 @@ def main() -> None:
     load_dotenv()
     args = build_parser().parse_args()
 
+    if args.command in ("reactive", "audio-devices"):
+        try:
+            from .audio import CoreAudioSource, SyntheticAudioSource, WavAudioSource, list_audio_inputs
+            from .lighting import load_profiles
+            from .reactive import run_simulation
+            if args.command == "audio-devices":
+                for index, name, channels in list_audio_inputs():
+                    print(f"{index:3}  {name} ({channels} input channels)")
+                return
+            if args.source == "wav":
+                if not args.wav:
+                    raise ValueError("--source wav requires --wav PATH")
+                source = WavAudioSource(args.wav)
+            elif args.source == "device":
+                source = CoreAudioSource(args.input)
+            else:
+                source = SyntheticAudioSource()
+            result = run_simulation(source, load_profiles(args.roles), duration=args.duration,
+                                    verbose=not args.quiet)
+            if args.quiet:
+                print(f"Processed {result.events} audio windows; simulated {len(result.last_states)} lights.")
+            return
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+
     try:
         api_key = os.environ["GOVEE_API_KEY"]
     except KeyError:
@@ -106,6 +143,10 @@ def main() -> None:
     client = GoveeClient(api_key)
     registry = DeviceRegistry(client)
     controller = LightController(client, registry)
+    if args.command == "launchpad":
+        from .launchpad import serve
+        serve(client)
+        return
     stats = StatsStore()
     diagnostics = DiagnosticsService(client, registry, stats)
 

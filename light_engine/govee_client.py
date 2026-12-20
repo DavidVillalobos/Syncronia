@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from threading import local
 from typing import Any
 
 import requests
@@ -16,11 +17,20 @@ class GoveeClient:
         if not api_key:
             raise ValueError("GOVEE_API_KEY is required")
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            "Govee-API-Key": api_key,
-            "Content-Type": "application/json",
-        })
+        self._api_key = api_key
+        self._local = local()
+
+    @property
+    def session(self) -> requests.Session:
+        # Reuse connections without sharing mutable HTTP state across workers.
+        if not hasattr(self._local, "session"):
+            session = requests.Session()
+            session.headers.update({
+                "Govee-API-Key": self._api_key,
+                "Content-Type": "application/json",
+            })
+            self._local.session = session
+        return self._local.session
 
     def _request(
         self,
