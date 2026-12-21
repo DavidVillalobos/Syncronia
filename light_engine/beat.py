@@ -109,7 +109,9 @@ class Transport:
             link = Link(self.bpm)
             link.quantum = 4
             link.enabled = True
-        except (ImportError, OSError, RuntimeError):
+        except Exception:
+            import traceback
+            traceback.print_exc()
             link = None
         task = None
         try:
