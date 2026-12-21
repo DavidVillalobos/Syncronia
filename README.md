@@ -4,7 +4,7 @@ Controlador modular de iluminación Govee desarrollado en Python. Diseñado para
 
 Syncronia también incluye un primer pipeline offline de audio y simulación reactiva. El análisis se ejecuta localmente; esta versión no envía estados del motor a luces físicas.
 
-La arquitectura permite incorporar posteriormente una interfaz gráfica, sincronización por BPM, Rekordbox/Ableton Link y dispositivos DMX sin modificar el núcleo del sistema.
+La interfaz local incluye Home con reloj manual o Ableton Link, Launchpad para disparo inmediato y Devices para control individual.
 
 ## Requisitos
 
@@ -400,7 +400,7 @@ Funciones previstas:
 * Escenas DIY
 * Motor de efectos
 * Sincronización por BPM
-* Integración Rekordbox / Ableton Link
+* Calibración de latencia de las luces con Rekordbox / Ableton Link
 * Control DMX
 * Aliases de dispositivos
 * Caché de dispositivos y escenas
@@ -432,13 +432,44 @@ python -m light_engine reactive --source device --input "BlackHole 2ch" --durati
 
 Las ventanas de audio generan timestamp, RMS, energía relativa de graves/medios/agudos, onset/transitorio, beat estimado, BPM y confianza. Los roles representan características medibles: `bass` significa energía en banda baja y no afirma detectar un instrumento bajo. Los efectos iniciales son `flash`, `pulse` y `segment_chase`. Cada luz simulada tiene perfil, rol, cantidad de segmentos y parámetros propios. Los WAV se reproducen en tiempo real; usa `--quiet` para ver solo el resumen.
 
-Pruebas offline:
+Pruebas offline desde la raíz del repositorio con el entorno activado.
+No requieren una API key, hardware ni instalar Link. El comando devuelve
+un código distinto de cero si falla una prueba.
 
 ```bash
+python -m light_engine test        # Solo tests/live/
+python -m light_engine test --all  # Toda la suite
 python -m unittest discover -s tests -v
 ```
 
 Esta etapa no controla dispositivos reales. LAN y Cloud requieren un planificador de salida y validación específica para cada dispositivo; no se usa Cloud para animación por cuadro. Color Wave y Smooth Transition están declarados como extensiones pendientes y todavía no son ejecutables.
+
+## Home y Ableton Link en macOS
+
+Desde la raíz del proyecto, con el entorno ya instalado y la clave Govee
+en `.env`, agrega la dependencia opcional y abre la interfaz.
+
+```bash
+.venv/bin/python -m pip install aalink==0.2.3
+.venv/bin/python -m light_engine launchpad
+```
+
+1. En rekordbox usa Performance, activa LINK y sincroniza el deck que
+   está sonando con la sesión. Revisa la cuadrícula de beats de la pista.
+   Home muestra las conexiones Link y el BPM. La FLX4 sigue manejando el audio.
+2. Sin participantes, el reloj local arranca a 120 BPM o conserva el último
+   tempo. **Aplicar BPM** fija el tempo local. **Marcar 1** reinicia el compás
+   en modo manual al BPM actual. **Auto · Link** vuelve a seguir la sesión.
+   Syncronia no escribe el tempo de rekordbox. Link puede seguir pulsando en pausa.
+3. Marca luces y elige una escena de Ambiente, Groove, Build o Drop.
+   Si la columna está vacía, usa **Configurar**. Home comparte los pads de Launchpad.
+4. Pulsa el efecto para programar su envío al siguiente beat o límite de
+   4, 16 o 32 beats. Se asume 4/4. Los bloques largos se cuentan desde el
+   origen del reloj, sin detectar frases ni drops en el audio.
+   El servidor conserva los destinos y la escena al pulsar. Cambiar de
+   pantalla no cancela la entrada. Otro efecto de Home la reemplaza.
+   Puedes cancelar antes del envío. Un cambio de referencia o pérdida de Link
+   cancela la entrada pendiente.
 
 ## Launchpad DIY en macOS
 
@@ -447,7 +478,7 @@ Con el entorno del proyecto instalado en `.venv` y `GOVEE_API_KEY` en
 `.venv/bin/python -m light_engine launchpad`. Mantén la terminal abierta;
 Control+C detiene el servidor local.
 
-1. Marca las luces arriba. **Ajustes** importa entradas de la cuenta Govee
+1. Abre **Launchpad** y marca las luces arriba. **Ajustes** importa entradas de la cuenta Govee
    (pueden incluir grupos y equipos sin DIY), o permite añadir y editar
    nombre local, SKU e ID. Importar conserva las ediciones locales.
 2. Pulsa **Shift · Editar** y un pad, o mantén Shift al tocarlo. Escribe
@@ -461,8 +492,8 @@ Control+C detiene el servidor local.
 Los nombres y efectos se guardan en `data/launchpad.json`. La selección de
 luces empieza vacía al recargar. Usa una ventana a la vez. Los comandos pasan
 por la nube Govee en paralelo (hasta 16 luces a la vez). La latencia puede
-variar entre dispositivos; no hay sincronización
-BPM ni conexión MIDI con la FLX4.
+variar entre dispositivos. Home sincroniza el envío. La respuesta física
+puede llegar después del beat. Launchpad dispara de inmediato.
 
 ### Snapshots por nombre
 
