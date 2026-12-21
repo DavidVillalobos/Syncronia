@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
+from .beat import Transport
 from .controller import LightController
 from .device_registry import DeviceRegistry
 from .govee_client import GoveeClient
@@ -248,7 +249,7 @@ class Board:
                 raise ValueError("Actualiza la lista DIY.")
             pads[index] = dict(label=body["label"].strip()[:32], effect=option)
             return self.save(lights, pads)
-        if action != "play":
+        if action not in ("play", "queue"):
             raise ValueError("Acción desconocida.")
         ids = list(dict.fromkeys(body["ids"]))
         if not ids or not all(k in lights for k in ids):
@@ -259,11 +260,14 @@ class Board:
         if snapshot and self.snapshots is None:
             self.load_snapshots()
 
+        # Capture the selection, mapping and snapshot IDs before the deadline.
+        snapshots = self.snapshots
+
         def send(key):
             light = lights[key]
             try:
                 if snapshot:
-                    values = self.snapshots.get(key, {}).get(effect["name"], [])
+                    values = snapshots.get(key, {}).get(effect["name"], [])
                     if len(values) != 1:
                         reason = "duplicado" if values else "no disponible"
                         return f"{light['name']}: snapshot {effect['name']} {reason}"
@@ -278,7 +282,10 @@ class Board:
             return f"{light['name']}: {message}"
 
         # Dispatch together, but report in selection order.
-        return list(self.workers.map(send, ids))
+        def dispatch():
+            return list(self.workers.map(send, ids))
+
+        return dispatch if action == "queue" else dispatch()
 
 
 def serve(client):
@@ -286,6 +293,10 @@ def serve(client):
     lock = Lock()
 
     class Handler(BaseHTTPRequestHandler):
+        def log_request(self, code="-", size="-"):
+            if self.path != "/beat" or code != 200:
+                super().log_request(code, size)
+
         def reply(self, data, mime="application/json", status=200):
             self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
@@ -306,13 +317,19 @@ def serve(client):
                 return self.send_error(403)
             try:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                with lock:
-                    result = board.request(self.path[1:], body)
+                action = self.path[1:]
+                if action in ("beat", "tempo", "auto", "cancel"):
+                    result = transport.request(action, body)
+                else:
+                    with lock:
+                        result = board.request(action, body)
+                        if action == "queue":
+                            result = transport.request(action, body, result)
                 self.reply(json.dumps(result).encode())
             except Exception as exc:
                 self.reply(json.dumps(str(exc)).encode(), status=400)
 
-    with board.workers, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with board.workers, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, Transport() as transport:
         origin = f"http://127.0.0.1:{server.server_port}"
         print(origin, flush=True)
         webbrowser.open(origin)
