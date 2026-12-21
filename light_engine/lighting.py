@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .music import MusicalEvent
@@ -61,7 +61,7 @@ class Effect:
     def update(self, event: MusicalEvent) -> VisualState:
         value = role_value(event, self.profile.role)
         self._update(event, value)
-        return self.state
+        return replace(self.state, segments=self.state.segments.copy())
 
     def _update(self, event: MusicalEvent, value: float) -> None:
         raise NotImplementedError
