@@ -2,7 +2,7 @@
 <html lang="es">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Syncronia · Launchpad DIY</title>
+<title>Syncronia · Live</title>
 <style>
 *{box-sizing:border-box}
 body{margin:auto;padding:2vh 4vw;max-width:1220px;background:#101116;color:#f6f6fd;font:15px system-ui}
@@ -65,9 +65,48 @@ body{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:210px 
 #segment-editor input{padding:1px;width:46px;height:36px}
 #device-notice{color:#b3bad0}
 @media(max-width:700px){body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#sidebar{grid-row:auto;flex-direction:row;align-items:center;padding:7px;overflow-x:auto}#sidebar h2{font-size:14px;margin:0 10px 0 0}#sidebar button{width:auto;white-space:nowrap;font-size:12px}#workspace{padding:12px}#grid{min-height:380px}}
+#sidebar h2{margin-bottom:4px}
+#meter{padding:12px;margin-bottom:18px;font:600 19px system-ui;background:#101219;border-radius:12px;white-space:nowrap}
+.pulse{display:flex;gap:6px;margin-top:10px}
+.pulse i{flex:1;height:5px;border-radius:5px;background:#363a49}
+.pulse i.on{background:#86f5cc;box-shadow:0 0 12px #86f5cc77}
+#home-view{width:100%;max-width:980px;margin:0 auto}
+#tempo-card{background:linear-gradient(115deg,#1e2930,#1d1c2f);border:1px solid #393d50;border-radius:20px;padding:clamp(14px,3vw,34px)}
+#tempo-card b{font-size:clamp(48px,7vw,88px);letter-spacing:-3px;font-variant-numeric:tabular-nums}
+#tempo-card .pulse i{height:9px}
+#tempo-form,#entry{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:18px}
+#tempo-form input,#entry select{margin:0;width:auto;max-width:100%}
+#effects{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
+#effects .pad{width:100%;height:110px;padding:10px}
+#effects select{font-size:13px}
+#entry label{margin-right:auto}
+#feedback{overflow-wrap:anywhere;color:#86f5cc}
+@media(max-width:700px){#sidebar h2{display:none}#meter{font-size:13px;padding:6px;margin:0}#sidebar button{padding:8px}#effects{grid-template-columns:repeat(2,minmax(0,1fr))}#effects .pad{height:75px}}
 </style>
-<aside id="sidebar"><h2>◈ Syncronia</h2><button id="nav-launchpad" class="active">▦ Launchpad</button><button id="nav-devices">◉ Devices</button></aside><main id="workspace"><div id="launchpad-view"><header><h1>Syncronia <small> / LAUNCHPAD DIY</small></h1><button id="settings">⚙ Ajustes</button></header>
-<section><small>LUCES</small><div id="lights"></div><button id="all">Todas</button></section>
+<aside id="sidebar"><h2>◈ Syncronia</h2>
+<div id="meter"><span id="side-bpm">—</span> <small>BPM</small><div class="pulse"><i></i><i></i><i></i><i></i></div></div>
+<button id="nav-home" class="active">⌂ Home</button><button id="nav-launchpad">▦ Launchpad</button><button id="nav-devices">◉ Devices</button></aside>
+<main id="workspace">
+<header id="main-header"><h1 id="heading">Home</h1><button id="settings">⚙ Ajustes</button></header>
+<section id="targets"><small>LUCES</small><div id="lights"></div><button id="all">Todas</button></section>
+<div id="home-view">
+<div id="tempo-card">
+<header><small id="source">Conectando…</small><button id="auto">Auto · Link</button></header>
+<b id="bpm">—</b> BPM
+<div class="pulse"><i></i><i></i><i></i><i></i></div>
+<form id="tempo-form">
+<input id="manual" type="number" min="30" max="300" step="any" required value="120" aria-label="BPM manual">
+<button>Aplicar BPM</button><button type="button" id="reset">Marcar 1</button>
+<small>El ajuste manual solo cambia Syncronia.</small>
+</form></div>
+<div id="entry"><label for="interval">Entrada del efecto</label>
+<select id="interval"><option value="1">Próximo beat</option><option value="4" selected>Próximo compás · 4 beats</option><option value="16">Cada 4 compases</option><option value="32">Cada 8 compases</option></select>
+<button id="cancel" disabled>Cancelar</button></div>
+<div id="effects"></div>
+<p id="feedback" role="status"></p><p id="error" role="alert"></p>
+<p>Elegí un efecto para programarlo. Otro reemplaza la entrada pendiente. Para editar escenas, usá Shift + pad en Launchpad.</p>
+</div>
+<div id="launchpad-view">
 <div id="grid"></div>
 <footer><button id="shift" aria-pressed="false">⇧ Shift · Editar</button><div id="status" role="status"></div><small>Shift + pad para configurar</small></footer></div>
 <div id="device-view"><header><h1>Devices</h1><button id="device-refresh">Actualizar dispositivos</button></header><p>Control estático independiente del Launchpad. Cada dispositivo muestra únicamente las funciones que anuncia Govee.</p><div id="device-list"></div><div id="device-panel"><button id="device-back">← Dispositivos</button><h2 id="device-title"></h2><small id="device-model"></small>
@@ -127,6 +166,7 @@ $('all').onclick=()=>{
  last=-1;refresh()
 }
 function draw(){
+ drawEffects()
  $('all').textContent=selected.size && selected.size===Object.keys(state.lights).length?'Ninguna':'Todas'
  $('grid').replaceChildren()
  columns.forEach((name,i)=>{
@@ -156,7 +196,7 @@ async function trigger(index,shift){
  }catch(e){tell(e.message)}finally{busy=false}
 }
 document.addEventListener('keydown',e=>{
- if(e.metaKey||e.altKey||e.ctrlKey||document.querySelector('dialog[open]')||$('device-view').style.display==='block')return
+ if(e.metaKey||e.altKey||e.ctrlKey||document.querySelector('dialog[open]')||$('launchpad-view').style.display!=='flex')return
  const i=keys.indexOf(e.code.replace(/^(Key|Digit)/,''))
  if(i>=0&&!e.repeat)trigger(i,e.shiftKey)
  if(e.key==='Escape')toggle(false)
@@ -280,24 +320,27 @@ async function sync(){
   state=await api('sync');refresh();devices()
   note.textContent=Object.keys(state.lights).length+' luces locales.'
   tell('Marca las luces y usa Shift + pad para asignar un DIY.')
- }catch(e){note.textContent=e.message;tell(e.message)}
+ }catch(e){note.textContent=e.message;tell(e.message);$('error').textContent=e.message}
  finally{$('sync').disabled=false}
 }
 $('sync').onclick=sync
 api('state').then(data=>{
  state=data;refresh();tell('Marca las luces que quieres controlar.')
  if(!Object.keys(state.lights).length){tell('Buscando luces en Govee…');sync()}
-}).catch(e=>tell(e.message))
+}).catch(e=>{tell(e.message);$('error').textContent=e.message})
 
 let currentDevice=null, currentDetail=null, deviceBusy=false
 function page(name){
- const launchpad=name==='launchpad'
- $('launchpad-view').style.display=launchpad?'flex':'none'
- $('device-view').style.display=launchpad?'none':'block'
- $('nav-launchpad').classList.toggle('active',launchpad)
- $('nav-devices').classList.toggle('active',!launchpad)
- if(!launchpad)renderDeviceList()
+ for(const key of ['home','launchpad','devices'])$('nav-'+key).classList.toggle('active',name===key)
+ $('heading').textContent=name==='home'?'Home':'Launchpad'
+ $('main-header').style.display=$('targets').style.display=name==='devices'?'none':'flex'
+ $('home-view').hidden=name!=='home'
+ $('launchpad-view').style.display=name==='launchpad'?'flex':'none'
+ $('device-view').style.display=name==='devices'?'block':'none'
+ if(name==='devices')renderDeviceList()
 }
+$('nav-home').onclick=()=>page('home')
+page('home')
 $('nav-launchpad').onclick=()=>page('launchpad')
 $('nav-devices').onclick=()=>page('devices')
 $('device-refresh').onclick=()=>renderDeviceList()
@@ -392,5 +435,85 @@ $('apply-scene').onclick=()=>{
  const option=$('device-scenes').selectedOptions[0]
  if(option)sendDevice(option.dataset.instance,option._sceneValue)
 }
+const chosen=[]
+function drawEffects(){
+ $('error').textContent=''
+ $('effects').replaceChildren()
+ columns.forEach((name,col)=>{
+  const card=node('div',''),button=node('button',name),options=node('select','')
+  options.setAttribute('aria-label','Escena de '+name)
+  button.className='pad'
+  button.style.setProperty('--c',colors[col])
+  for(let i=col;i<16;i+=4){
+   const pad=state.pads[i]
+   if(pad?.effect)options.add(new Option(keys[i]+' · '+(pad.label||pad.effect.name||'DIY'),i))
+  }
+  if(!options.length){
+   options.add(new Option('Sin asignar',''))
+   options.disabled=true
+   button.append(node('small','+ Configurar'))
+   button.onclick=()=>edit(col)
+  }else{
+   if([...options.options].some(o=>o.value===chosen[col]))options.value=chosen[col]
+   options.onchange=()=>chosen[col]=options.value
+   button.onclick=()=>{
+    if(!selected.size){$('error').textContent='Seleccioná al menos una luz.';return}
+    command('queue',{index:Number(options.value),ids:[...selected],grid:Number($('interval').value)})
+   }
+  }
+  card.append(button,options)
+  $('effects').append(card)
+ })
+}
+let clock=null,received=0,version=0,previousBeat=-1,editingBpm=false
+$('manual').oninput=()=>editingBpm=true
+async function command(action,data){
+ const id=++version
+ if(action!=='beat')$('error').textContent=''
+ try{
+  const result=await api(action,data)
+  if(id!==version)return
+  clock=result
+  received=performance.now()
+  const bpm=clock.bpm.toFixed(2)
+  if(action==='auto'||action==='tempo')editingBpm=false
+  if(!editingBpm&&document.activeElement!==$('manual'))$('manual').value=bpm
+  $('side-bpm').textContent=$('bpm').textContent=bpm
+  $('source').textContent=clock.linked?'Ableton Link · '+clock.peers+' conexiones':
+   clock.manual?'Manual':clock.available?'Reloj local · Buscando Link':'Reloj local · Link no disponible'
+  $('auto').setAttribute('aria-pressed',String(!clock.manual))
+  $('cancel').disabled=!clock.pending
+  if(!clock.pending)$('feedback').textContent=clock.sending?'Enviando…':clock.message
+ }catch(e){
+  if(action==='beat'&&id===version){clock=null;$('source').textContent='Sin conexión';$('side-bpm').textContent=$('bpm').textContent='—'}
+  else $('error').textContent=e.message
+ }
+}
+async function poll(){
+ await command('beat')
+ setTimeout(poll,200)
+}
+function animate(now){
+ if(clock){
+  const beat=clock.beat+(now-received)*clock.bpm/60000
+  const whole=Math.floor(beat)
+  if(whole!==previousBeat){
+   document.querySelectorAll('.pulse i').forEach((dot,i)=>dot.classList.toggle('on',i%4===((whole%4)+4)%4))
+   previousBeat=whole
+  }
+  if(clock.pending){
+   const [target,index]=clock.pending
+   const text=columns[index%4]+' · '+keys[index]+' en '+Math.max(0,Math.ceil(target-beat))+' beats'
+   if($('feedback').textContent!==text)$('feedback').textContent=text
+  }
+ }
+ requestAnimationFrame(animate)
+}
+$('tempo-form').onsubmit=e=>{e.preventDefault();command('tempo',{bpm:Number($('manual').value)})}
+$('reset').onclick=()=>command('tempo',{bpm:clock?.bpm||120,reset:true})
+$('auto').onclick=()=>command('auto')
+$('cancel').onclick=()=>command('cancel')
+poll()
+requestAnimationFrame(animate)
 </script>
 </html>
