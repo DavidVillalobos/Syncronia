@@ -97,7 +97,9 @@ class MusicAnalyzer:
         current_bands = []
         for low, high in bounds:
             selected = [p for f, p in zip(freqs, power) if low <= f < high]
-            current_bands.append(math.sqrt(sum(selected) / max(1, len(selected))))
+            # Integrate power across the band. Averaging per bin penalizes
+            # wider bands even for tones with identical amplitude.
+            current_bands.append(math.sqrt(sum(selected)))
         self._bands = [self._smooth(old, new) for old, new in zip(self._bands, current_bands)]
 
         flux = 0.0
