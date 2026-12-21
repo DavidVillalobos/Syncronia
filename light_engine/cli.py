@@ -20,6 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    tests = sub.add_parser("test", help="Ejecutar pruebas offline de Home y Link")
+    tests.add_argument("--all", action="store_true", help="Incluir toda la suite")
     sub.add_parser("devices")
     sub.add_parser("launchpad", help="Abrir el launchpad DIY local")
 
@@ -105,8 +107,20 @@ def mask_device_id(device_id: str) -> str:
 
 
 def main() -> None:
-    load_dotenv()
     args = build_parser().parse_args()
+    if args.command == "test":
+        import unittest
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        os.chdir(root)
+        suite = unittest.defaultTestLoader.discover("tests" if args.all else "tests/live")
+        if not suite.countTestCases():
+            raise SystemExit("No se encontraron pruebas.")
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        raise SystemExit(0 if result.wasSuccessful() else 1)
+
+    load_dotenv()
 
     if args.command in ("reactive", "audio-devices"):
         try:
