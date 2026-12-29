@@ -504,3 +504,15 @@ de las luces marcadas (o de todas si no hay selección). El pad guarda solo
 el nombre y resuelve el ID de cada dispositivo antes del envío en paralelo.
 Si falta el nombre o está duplicado, omite esa luz y avisa. Tras editar
 snapshots en Govee Home, abre el editor de snapshots y pulsa **Actualizar**.
+
+### Light Studio — escucha y ambientación
+
+Abre `python -m light_engine launchpad` y elige **Light Studio** en la barra lateral. No necesitas Rekordbox ni una conexión Ableton Link.
+
+- Selecciona una luz para consultar sus capacidades; puedes aplicar color/brillo, gradientes por segmentos, escenas nativas, DIY, snapshots o modos musicales cuando Govee los anuncie.
+- Music Mode utiliza la reacción sonora nativa del dispositivo. Selecciona el modo, sensibilidad y color si el dispositivo ofrece esos parámetros.
+- Guarda una configuración por dispositivo en una zona (Ambiental, Dinámica, Decorativa o una personalizada). Guardar no activa las luces. Activa una zona o todas para combinar sus comportamientos. Una luz puede estar en una sola zona a la vez.
+- Las zonas se guardan en el archivo local existente `data/launchpad.json` y se validan de nuevo al aplicar. Los comandos se envían en paralelo entre dispositivos, respetando el orden dentro de cada luz. No se confirma el estado físico.
+- Al enviar controles de Light Studio se cancela una entrada DJ pendiente para evitar que sobrescriba la configuración; si un envío DJ ya está en curso, espera a que termine.
+
+Los modos disponibles dependen de la API oficial y de cada modelo. En particular, los DIY nativos se crean en Govee Home y se consultan y activan desde Syncronia; Custom permite guardar tus propias configuraciones locales. El cambio de referencia entre BPM y micrófono es manual; no se implementa detección automática de beats demasiado próximos.

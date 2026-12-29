@@ -38,9 +38,10 @@ class Board:
                 if "effects" in pad:
                     pad["effect"] = next(iter(pad.pop("effects").values()), None)
             self.save(**self.state)
+        self.state.setdefault("zones", {})
 
-    def save(self, lights, pads):
-        state = dict(lights=lights, pads=pads)
+    def save(self, lights, pads, zones=None):
+        state = dict(lights=lights, pads=pads, zones=self.state.get("zones", {}) if zones is None else zones)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(".json.tmp")
         temp.write_text(json.dumps(state, ensure_ascii=False, indent=2))
@@ -85,7 +86,7 @@ class Board:
                 try:
                     payload, _, _ = getter(light["sku"], key)
                     for cap in payload.get("capabilities", []):
-                        if cap.get("type") != "devices.capabilities.dynamic_scene":
+                        if cap.get("type") not in ("devices.capabilities.dynamic_scene", "devices.capabilities.diy_color_setting"):
                             continue
                         instance = cap.get("instance")
                         if instance not in ("lightScene", "diyScene", "snapshot"):
@@ -93,14 +94,16 @@ class Board:
                         options = (cap.get("parameters") or {}).get("options") or []
                         if isinstance(options, list):
                             found.setdefault(instance, []).extend(
-                                o for o in options if isinstance(o, dict) and "value" in o
+                                dict(o, capabilityType=cap["type"]) for o in options if isinstance(o, dict) and "value" in o
                             )
                 except Exception:
                     # Catalog failure should not disable basic controls.
                     continue
             self.device_scenes[key] = found
         supported = {}
+        types = {}
         for cap in capabilities:
+            types[cap.get("instance", "")] = cap.get("type")
             supported[cap.get("instance", "")] = cap.get("parameters") or {}
         segment_ranges = []
         for instance in ("segmentedColorRgb", "segmentedBrightness"):
@@ -113,8 +116,8 @@ class Board:
                     if segment_ranges and 0 <= segment_ranges[0][1] - segment_ranges[0][0] < 64 else [])
         scenes = {}
         for instance in ("lightScene", "diyScene", "snapshot"):
-            options = supported.get(instance, {}).get("options", [])
-            merged = [o for o in options if isinstance(o, dict) and "value" in o]
+            options = supported.get(instance, {}).get("options") or []
+            merged = [dict(o, capabilityType=types.get(instance) or "devices.capabilities.dynamic_scene") for o in options if isinstance(o, dict) and "value" in o]
             for option in self.device_scenes.get(key, {}).get(instance, []):
                 if option not in merged:
                     merged.append(option)
@@ -123,9 +126,10 @@ class Board:
                 supported.setdefault(instance, {})
         return {"id": key, "name": light["name"], "sku": light["sku"],
                 "capabilities": list(supported), "segments": segments,
-                "scenes": scenes}
+                "scenes": scenes, "parameters": supported,
+                "music": supported.get("musicMode", {}) if types.get("musicMode") == "devices.capabilities.music_setting" else {}}
 
-    def device_control(self, body):
+    def prepare_control(self, body):
         key = body.get("id")
         detail = self.device_detail(key)
         instance = body.get("instance")
@@ -138,6 +142,7 @@ class Board:
             "lightScene": "devices.capabilities.dynamic_scene",
             "diyScene": "devices.capabilities.dynamic_scene",
             "snapshot": "devices.capabilities.dynamic_scene",
+            "musicMode": "devices.capabilities.music_setting",
         }
         if instance not in allowed or instance not in detail["capabilities"]:
             raise ValueError("La luz no anuncia esta capacidad.")
@@ -147,7 +152,8 @@ class Board:
                 raise ValueError("Encendido inválido.")
             value = int(value)
         elif instance == "brightness":
-            if type(value) is not int or not 0 <= value <= 100:
+            bounds = detail["parameters"].get(instance, {}).get("range") or {}
+            if type(value) is not int or not bounds.get("min", 0) <= value <= bounds.get("max", 100):
                 raise ValueError("Brillo fuera de rango.")
         elif instance == "colorRgb":
             if type(value) is not int or not 0 <= value <= 0xFFFFFF:
@@ -164,16 +170,96 @@ class Board:
             if type(amount) is not int or not 0 <= amount <= limit:
                 raise ValueError("Valor de segmento inválido.")
             value = {"segment": sorted(set(indexes)), field: amount}
+        elif instance == "musicMode":
+            value = self.validate_music(detail["music"], value)
         else:
             options = detail["scenes"].get(instance, [])
-            if not any(option.get("value") == value for option in options):
+            matches = [option for option in options if option.get("value") == value]
+            if not matches:
                 raise ValueError("Selecciona una escena anunciada por Govee.")
-        self.client.control(detail["sku"], key, allowed[instance], instance, value)
+            allowed[instance] = matches[-1]["capabilityType"]
+        return detail["sku"], key, allowed[instance], instance, value
+
+    @staticmethod
+    def validate_music(parameters, value):
+        if not isinstance(value, dict) or not parameters:
+            raise ValueError("Modo musical no disponible.")
+        fields = {f["fieldName"]: f for f in (parameters.get("fields") or [])}
+        if "musicMode" not in fields or "musicMode" not in value or set(value) - fields.keys():
+            raise ValueError("Modo musical inválido.")
+        for name, field in fields.items():
+            if name not in value:
+                if field.get("required"):
+                    raise ValueError(f"Falta {name}.")
+                continue
+            item = value[name]
+            if field.get("dataType") == "ENUM":
+                valid = any(type(item) is type(o.get("value")) and item == o.get("value")
+                            for o in field.get("options", []))
+            elif field.get("dataType") == "INTEGER":
+                bounds = field.get("range") or {}
+                valid = type(item) is int and bounds.get("min", 0) <= item <= bounds.get("max", 0)
+            else:
+                valid = False
+            if not valid:
+                raise ValueError(f"Valor inválido para {name}.")
+        return value
+
+    def device_control(self, body):
+        self.client.control(*self.prepare_control(body))
         return {"ok": True, "message": "Comando aceptado por Govee; estado físico no confirmado."}
+
+    def zone_request(self, action, body):
+        # A device belongs to only one zone, so applying all cannot send conflicting modes.
+        zones = json.loads(json.dumps(self.state.get("zones", {})))
+        name = body.get("zone")
+        if action == "zone-save":
+            if not isinstance(name, str) or not name.strip() or len(name) > 40:
+                raise ValueError("Nombre de zona inválido.")
+            name = name.strip()
+            key = body.get("id")
+            commands = body.get("commands")
+            if not isinstance(commands, list) or not 1 <= len(commands) <= 64:
+                raise ValueError("Selecciona una configuración válida.")
+            for command in commands:
+                self.prepare_control(dict(command, id=key))
+            for members in zones.values():
+                members.pop(key, None)
+            zones.setdefault(name, {})[key] = commands
+        elif action == "zone-remove":
+            if name not in zones or body.get("id") not in zones[name]:
+                raise ValueError("Luz no encontrada en la zona.")
+            del zones[name][body["id"]]
+        elif action == "zone-apply":
+            if name is not None and name not in zones:
+                raise ValueError("Zona no encontrada.")
+            members = zones[name] if name else {k: v for z in zones.values() for k, v in z.items()}
+            if not members:
+                raise ValueError("No hay luces configuradas.")
+            # Validate against current capabilities before sending to any device.
+            prepared, results = {}, {}
+            for key, commands in members.items():
+                try:
+                    prepared[key] = [self.prepare_control(dict(c, id=key)) for c in commands]
+                except Exception as exc:
+                    results[key] = {"ok": False, "message": str(exc)}
+            def send(key):
+                try:
+                    for arguments in prepared[key]:
+                        self.client.control(*arguments)
+                    return {"ok": True, "message": "Comandos aceptados"}
+                except Exception as exc:
+                    return {"ok": False, "message": str(exc)}
+            results.update(zip(prepared, self.workers.map(send, prepared)))
+            return results
+        zones = {k: v for k, v in zones.items() if v}
+        return self.save(self.state["lights"], self.state["pads"], zones)
 
     def request(self, action, body):
         lights = self.state["lights"].copy()
         pads = self.state["pads"].copy()
+        if action in ("zone-save", "zone-remove", "zone-apply"):
+            return self.zone_request(action, body)
         if action == "device-detail":
             return self.device_detail(body.get("id"))
         if action == "device-control":
@@ -208,7 +294,11 @@ class Board:
                 if old != key or previous["sku"] != sku:
                     self.catalog.pop(old, None)
             lights[key] = dict(name=name, sku=sku)
-            return self.save(lights, pads)
+            zones = json.loads(json.dumps(self.state.get("zones", {})))
+            if old and (old != key or previous["sku"] != sku):
+                for members in zones.values():
+                    members.pop(old, None)
+            return self.save(lights, pads, {k: v for k, v in zones.items() if v})
 
         if action == "catalog":
             def fetch(key):
@@ -322,6 +412,12 @@ def serve(client):
                     result = transport.request(action, body)
                 else:
                     with lock:
+                        if action in ("device-control", "zone-apply"):
+                            # Do not let a queued DJ effect overwrite a listening configuration.
+                            with transport.lock:
+                                if transport.sending:
+                                    raise ValueError("Espera a que termine el efecto DJ.")
+                                transport.cancel("Entrada cancelada al usar control de luces.")
                         result = board.request(action, body)
                         if action == "queue":
                             result = transport.request(action, body, result)
