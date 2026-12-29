@@ -82,10 +82,22 @@ body{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:210px 
 #entry label{margin-right:auto}
 #feedback{overflow-wrap:anywhere;color:#86f5cc}
 @media(max-width:700px){#sidebar h2{display:none}#meter{font-size:13px;padding:6px;margin:0}#sidebar button{padding:8px}#effects{grid-template-columns:repeat(2,minmax(0,1fr))}#effects .pad{height:75px}}
+#studio-zones{margin:20px 0 30px}
+#zone-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.zone-card{padding:18px;border:1px solid #373a46;border-radius:16px;background:#1c1f2a}
+.zone-card h3{margin:0 0 10px}.zone-card p{margin:8px 0}
+.zone-member{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:8px 0}
+.zone-member button{padding:5px 8px}.zone-member span{overflow-wrap:anywhere}
+#studio-intro{color:#aeb2c3}.studio-save{margin-left:6px}
+#zone-form{margin:12px 0;padding:14px;border:1px solid #373a46;border-radius:12px}
+#zone-form input{max-width:320px}
+#music-card select{max-width:400px}
+#music-card input[type=range]{max-width:400px}
+[hidden]{display:none!important}
 </style>
 <aside id="sidebar"><h2>◈ Syncronia</h2>
 <div id="meter"><span id="side-bpm">—</span> <small>BPM</small><div class="pulse"><i></i><i></i><i></i><i></i></div></div>
-<button id="nav-home" class="active">⌂ Home</button><button id="nav-launchpad">▦ Launchpad</button><button id="nav-devices">◉ Devices</button></aside>
+<button id="nav-home" class="active">⌂ Home</button><button id="nav-launchpad">▦ Launchpad</button><button id="nav-devices">◉ Devices</button><button id="nav-studio">✳ Light Studio</button></aside>
 <main id="workspace">
 <header id="main-header"><h1 id="heading">Home</h1><button id="settings">⚙ Ajustes</button></header>
 <section id="targets"><small>LUCES</small><div id="lights"></div><button id="all">Todas</button></section>
@@ -109,11 +121,17 @@ body{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:210px 
 <div id="launchpad-view">
 <div id="grid"></div>
 <footer><button id="shift" aria-pressed="false">⇧ Shift · Editar</button><div id="status" role="status"></div><small>Shift + pad para configurar</small></footer></div>
-<div id="device-view"><header><h1>Devices</h1><button id="device-refresh">Actualizar dispositivos</button></header><p>Control estático independiente del Launchpad. Cada dispositivo muestra únicamente las funciones que anuncia Govee.</p><div id="device-list"></div><div id="device-panel"><button id="device-back">← Dispositivos</button><h2 id="device-title"></h2><small id="device-model"></small>
+<div id="device-view"><header><h1 id="device-heading">Devices</h1><button id="device-refresh">Actualizar dispositivos</button></header>
+<p id="studio-intro">Cada dispositivo muestra únicamente las funciones que anuncia Govee.</p>
+<div id="studio-zones" hidden><header><h2>Zonas de iluminación</h2><button id="zone-all" class="primary">Activar todas</button></header>
+<p>Guarda una configuración por luz. Combina música, ambiente y decoración sin depender del BPM.</p>
+<div id="zone-cards"></div><p id="zone-notice" role="status"></p></div><div id="device-list"></div><div id="device-panel"><button id="device-back">← Dispositivos</button><h2 id="device-title"></h2><small id="device-model"></small>
+<div id="zone-form" hidden><label for="zone-name">Guardar configuración en zona</label><input id="zone-name" list="zone-names" maxlength="40" value="Ambiental"><datalist id="zone-names"></datalist><small>Selecciona una zona y usa el botón Guardar de cada modo. Guardar no envía comandos.</small></div>
 <div id="power-card" class="device-card"><h3>Encendido</h3><button id="device-power">Encender / apagar</button></div>
-<div id="basic-card" class="device-card"><h3>Color básico</h3><div class="device-row"><label>Color<input type="color" id="device-color" value="#9b82ff"></label><label>Brillo: <span id="brightness-value">70</span>%<input type="range" id="device-brightness" min="0" max="100" value="70"></label></div><button id="apply-basic">Aplicar color y brillo</button></div>
-<div id="segment-card" class="device-card"><h3>Color por segmentos</h3><p>Elige colores individuales para crear un gradiente estático.</p><div class="device-row"><label>Inicio<input id="gradient-start" type="color" value="#395cff"></label><label>Final<input id="gradient-end" type="color" value="#ff4ea3"></label><button id="make-gradient">Generar gradiente</button></div><div id="segment-editor"></div><button id="apply-segments">Aplicar segmentos</button></div>
-<div id="scene-card" class="device-card"><h3>Escenas</h3><label>Escena disponible<select id="device-scenes"></select></label><button id="apply-scene">Aplicar escena</button></div></div><p id="device-notice" role="status"></p></div></main>
+<div id="basic-card" class="device-card"><h3>Color básico</h3><div class="device-row"><label>Color<input type="color" id="device-color" value="#9b82ff"></label><label>Brillo: <span id="brightness-value">70</span>%<input type="range" id="device-brightness" min="0" max="100" value="70"></label></div><button id="apply-basic">Aplicar color y brillo</button><button class="studio-save" id="save-basic" hidden>Guardar en zona</button></div>
+<div id="segment-card" class="device-card"><h3>Custom · color por segmentos</h3><p>Elige colores individuales para crear un gradiente estático.</p><div class="device-row"><label>Inicio<input id="gradient-start" type="color" value="#395cff"></label><label>Final<input id="gradient-end" type="color" value="#ff4ea3"></label><button id="make-gradient">Generar gradiente</button></div><div id="segment-editor"></div><button id="apply-segments">Aplicar segmentos</button><button class="studio-save" id="save-segments" hidden>Guardar en zona</button></div>
+<div id="scene-card" class="device-card"><h3>Scenes · DIY · Snapshots</h3><label>Tipo<select id="scene-kind"><option value="lightScene">Scenes</option><option value="diyScene">DIY</option><option value="snapshot">Snapshots</option></select></label><label>Escena disponible<select id="device-scenes"></select></label><button id="apply-scene">Aplicar escena</button><button class="studio-save" id="save-scene" hidden>Guardar en zona</button></div>
+<div id="music-card" class="device-card"><h3>Music Mode · micrófono integrado</h3><p>La luz reacciona al sonido directamente, sin sincronización BPM desde Syncronia.</p><div id="music-fields"></div><button id="apply-music">Activar modo musical</button><button class="studio-save" id="save-music" hidden>Guardar en zona</button></div></div><p id="device-notice" role="status"></p></div></main>
 <dialog id="editor"><form id="mapping">
 <header><h2 id="title"></h2><button type="button" id="reload">Actualizar</button></header>
 <label>Tipo de efecto<select id="kind"><option value="diyScene">DIY</option><option value="snapshot">Snapshot por nombre</option></select></label>
@@ -317,7 +335,7 @@ $('device').onsubmit=async e=>{
 async function sync(){
  note.textContent='Importando…';$('sync').disabled=true
  try{
-  state=await api('sync');refresh();devices()
+  state=await api('sync');refresh();devices();if(activePage==='studio'){renderDeviceList();renderZones()}else if(activePage==='devices')renderDeviceList()
   note.textContent=Object.keys(state.lights).length+' luces locales.'
   tell('Marca las luces y usa Shift + pad para asignar un DIY.')
  }catch(e){note.textContent=e.message;tell(e.message);$('error').textContent=e.message}
@@ -325,28 +343,40 @@ async function sync(){
 }
 $('sync').onclick=sync
 api('state').then(data=>{
- state=data;refresh();tell('Marca las luces que quieres controlar.')
+ state=data;refresh();if(activePage==='studio'){renderDeviceList();renderZones()}else if(activePage==='devices')renderDeviceList();tell('Marca las luces que quieres controlar.')
  if(!Object.keys(state.lights).length){tell('Buscando luces en Govee…');sync()}
 }).catch(e=>{tell(e.message);$('error').textContent=e.message})
 
-let currentDevice=null, currentDetail=null, deviceBusy=false
+let currentDevice=null, currentDetail=null, deviceBusy=false, activePage="home", zoneBusy=false, deviceSerial=0
 function page(name){
- for(const key of ['home','launchpad','devices'])$('nav-'+key).classList.toggle('active',name===key)
+ activePage=name;deviceSerial++;currentDevice=null;currentDetail=null
+ const controlPage=['devices','studio'].includes(name)
+ for(const key of ['home','launchpad','devices','studio'])$('nav-'+key).classList.toggle('active',name===key)
  $('heading').textContent=name==='home'?'Home':'Launchpad'
- $('main-header').style.display=$('targets').style.display=name==='devices'?'none':'flex'
+ $('main-header').style.display=$('targets').style.display=controlPage?'none':'flex'
  $('home-view').hidden=name!=='home'
  $('launchpad-view').style.display=name==='launchpad'?'flex':'none'
- $('device-view').style.display=name==='devices'?'block':'none'
- if(name==='devices')renderDeviceList()
+ $('device-view').style.display=controlPage?'block':'none'
+ $('device-heading').textContent=name==='studio'?'Light Studio':'Devices'
+ $('studio-intro').textContent=name==='studio'?'Escucha música y ambienta tu espacio sin abrir Rekordbox.':'Cada dispositivo muestra únicamente las funciones que anuncia Govee.'
+ $('studio-zones').hidden=name!=='studio'
+ $('zone-form').hidden=name!=='studio'
+ document.querySelectorAll('.studio-save').forEach(btn=>btn.hidden=name!=='studio')
+ if(controlPage)renderDeviceList()
+ if(name==='studio')renderZones()
 }
 $('nav-home').onclick=()=>page('home')
-page('home')
 $('nav-launchpad').onclick=()=>page('launchpad')
 $('nav-devices').onclick=()=>page('devices')
-$('device-refresh').onclick=()=>renderDeviceList()
-$('device-back').onclick=()=>{currentDevice=null;$('device-panel').style.display='none';$('device-list').style.display='grid'}
+$('nav-studio').onclick=()=>page('studio')
+$('device-refresh').onclick=async()=>{
+ try{state=await api('sync');refresh();renderDeviceList();if(activePage==='studio')renderZones()}
+ catch(e){deviceMessage(e.message)}
+}
+$('device-back').onclick=()=>{deviceSerial++;currentDevice=null;currentDetail=null;$('device-panel').style.display='none';$('device-list').style.display='grid'}
 function deviceMessage(message){$('device-notice').textContent=message}
 function renderDeviceList(){
+ deviceSerial++;currentDevice=null;currentDetail=null
  $('device-list').replaceChildren()
  $('device-list').style.display='grid';$('device-panel').style.display='none'
  for(const [id,light] of Object.entries(state.lights)){
@@ -376,10 +406,10 @@ $('make-gradient').onclick=()=>{
  deviceMessage('Gradiente generado. Pulsa Aplicar segmentos para enviarlo.')
 }
 async function openDevice(id){
- currentDevice=id;currentDetail=null;deviceMessage('Consultando capacidades…')
+ const token=++deviceSerial;currentDevice=id;currentDetail=null;deviceMessage('Consultando capacidades…')
  try{
   const detail=await api('device-detail',{id})
-  if(currentDevice!==id)return
+  if(currentDevice!==id||token!==deviceSerial)return
   currentDetail=detail
   $('device-list').style.display='none';$('device-panel').style.display='block'
   $('device-title').textContent=detail.name;$('device-model').textContent=detail.sku
@@ -392,20 +422,21 @@ async function openDevice(id){
   $('apply-basic').disabled=!has('colorRgb')&&!has('brightness')
   $('segment-card').hidden=!has('segmentedColorRgb')||!detail.segments.length
   $('scene-card').hidden=!Object.values(detail.scenes).some(options=>options.length)
+  const bounds=detail.parameters?.brightness?.range||{}
+  $('device-brightness').min=bounds.min??0;$('device-brightness').max=bounds.max??100
+  $('device-brightness').value=Math.max(Number($('device-brightness').min),Math.min(70,Number($('device-brightness').max)))
+  $('brightness-value').textContent=$('device-brightness').value
   $('segment-editor').replaceChildren()
   for(const i of detail.segments){
    const label=node('label',''+i), picker=node('input','')
    picker.type='color';picker.value='#9b82ff';picker.dataset.segment=i
    label.append(picker);$('segment-editor').append(label)
   }
-  const select=$('device-scenes');select.replaceChildren()
-  for(const [instance,options] of Object.entries(detail.scenes)){
-   for(const option of options){
-    const entry=new Option(option.name||String(option.value),'')
-    entry.dataset.instance=instance;entry._sceneValue=option.value
-    select.add(entry)
-   }
-  }
+  const kind=$('scene-kind')
+  for(const option of kind.options)option.disabled=!(detail.scenes[option.value]?.length)
+  kind.value=[...kind.options].find(o=>!o.disabled)?.value||''
+  renderScenes()
+  renderMusic(detail.music)
   deviceMessage('Capacidades cargadas. El estado inicial físico no ha sido consultado.')
  }catch(e){deviceMessage(e.message)}
 }
@@ -417,24 +448,129 @@ $('device-power').onclick=async()=>{
  }
 }
 $('device-brightness').oninput=e=>$('brightness-value').textContent=e.target.value
-$('apply-basic').onclick=async()=>{
- if(!currentDetail)return
- if(currentDetail.capabilities.includes('colorRgb'))await sendDevice('colorRgb',rgbValue($('device-color').value))
- if(currentDetail.capabilities.includes('brightness'))await sendDevice('brightness',Number($('device-brightness').value))
+function basicCommands(){
+ const commands=[]
+ if(currentDetail?.capabilities.includes('colorRgb'))commands.push({instance:'colorRgb',value:rgbValue($('device-color').value)})
+ if(currentDetail?.capabilities.includes('brightness'))commands.push({instance:'brightness',value:Number($('device-brightness').value)})
+ return commands
 }
-$('apply-segments').onclick=async()=>{
+function segmentCommands(){
  const groups=new Map()
  for(const input of $('segment-editor').querySelectorAll('input')){
   const value=rgbValue(input.value)
   if(!groups.has(value))groups.set(value,[])
   groups.get(value).push(Number(input.dataset.segment))
  }
- for(const [rgb,segment] of groups)await sendDevice('segmentedColorRgb',{segment,rgb})
+ return [...groups].map(([rgb,segment])=>({instance:'segmentedColorRgb',value:{segment,rgb}}))
 }
-$('apply-scene').onclick=()=>{
+function renderScenes(){
+ const select=$('device-scenes');select.replaceChildren()
+ const instance=$('scene-kind').value
+ for(const option of currentDetail?.scenes[instance]||[]){
+  const entry=new Option(option.name||String(option.value),'')
+  entry.dataset.instance=instance;entry._sceneValue=option.value
+  select.add(entry)
+ }
+ $('apply-scene').disabled=$('save-scene').disabled=!select.options.length
+}
+$('scene-kind').onchange=renderScenes
+function sceneCommands(){
  const option=$('device-scenes').selectedOptions[0]
- if(option)sendDevice(option.dataset.instance,option._sceneValue)
+ return option?[{instance:option.dataset.instance,value:option._sceneValue}]:[]
 }
+let musicInputs={}
+function renderMusic(music){
+ musicInputs={};$('music-fields').replaceChildren()
+ const fields=music?.fields||[]
+ const supported=fields.some(f=>f.fieldName==='musicMode'&&f.options?.length)
+ $('music-card').hidden=!supported
+ if(!supported)return
+ const labels={musicMode:'Modo',sensitivity:'Sensibilidad',autoColor:'Color automático',rgb:'Color fijo'}
+ for(const field of fields){
+  let input
+  if(field.dataType==='ENUM'&&field.options?.length){
+   input=node('select','')
+   for(const option of field.options){
+    const entry=new Option(option.name||String(option.value),'')
+    entry._value=option.value;input.add(entry)
+   }
+   if(field.fieldName==='autoColor'){
+    const off=[...input.options].find(o=>o._value===0)
+    if(off)input.selectedIndex=off.index
+   }
+  }else if(field.dataType==='INTEGER'&&field.range){
+   input=node('input','')
+   if(field.fieldName==='rgb'){input.type='color';input.value=$('device-color').value}
+   else{input.type='range';input.min=field.range.min;input.max=field.range.max;input.value=Math.round((field.range.min+field.range.max)/2)}
+  }else continue
+  const label=node('label',labels[field.fieldName]||field.fieldName)
+  label.append(input);$('music-fields').append(label);musicInputs[field.fieldName]=input
+ }
+}
+function musicCommands(){
+ const value={}
+ for(const [key,input] of Object.entries(musicInputs)){
+  value[key]=input.tagName==='SELECT'?input.selectedOptions[0]._value:input.type==='color'?rgbValue(input.value):Number(input.value)
+ }
+ if(value.autoColor===1)delete value.rgb
+ return [{instance:'musicMode',value}]
+}
+async function applyCommands(commands){
+ if(deviceBusy||!currentDevice)return
+ const key=currentDevice
+ deviceBusy=true;deviceMessage('Enviando configuración…')
+ try{
+  for(const command of commands)await api('device-control',{id:key,...command})
+  deviceMessage('Comandos aceptados por Govee; estado físico no confirmado.')
+ }catch(e){deviceMessage(e.message)}finally{deviceBusy=false}
+}
+async function saveZone(commands){
+ if(zoneBusy||!currentDevice||!commands.length)return
+ zoneBusy=true
+ try{
+  state=await api('zone-save',{zone:$('zone-name').value,id:currentDevice,commands})
+  renderZones();deviceMessage('Configuración guardada. Actívala desde la zona.')
+ }catch(e){deviceMessage(e.message)}finally{zoneBusy=false}
+}
+const groups={basic:basicCommands,segments:segmentCommands,scene:sceneCommands,music:musicCommands}
+for(const [key,commands] of Object.entries(groups)){
+ $('apply-'+key).onclick=()=>applyCommands(commands())
+ $('save-'+key).onclick=()=>saveZone(commands())
+}
+function renderZones(){
+ const zones=state.zones||{}, names=new Set(['Ambiental','Dinámica','Decorativa',...Object.keys(zones)])
+ $('zone-cards').replaceChildren();$('zone-names').replaceChildren()
+ for(const name of names){
+  $('zone-names').append(new Option(name,name))
+  const members=zones[name]||{},card=node('div','')
+  card.className='zone-card';card.append(node('h3',name))
+  if(!Object.keys(members).length)card.append(node('p','Sin luces asignadas'))
+  for(const [id,commands] of Object.entries(members)){
+   const row=node('div','');row.className='zone-member'
+   const mode=commands.some(c=>c.instance==='musicMode')?'Music':commands.some(c=>c.instance==='diyScene')?'DIY':commands.some(c=>['lightScene','snapshot'].includes(c.instance))?'Scene':'Custom'
+   const remove=node('button','Quitar')
+   remove.onclick=async()=>{
+    if(zoneBusy)return
+    zoneBusy=true
+    try{state=await api('zone-remove',{zone:name,id});renderZones()}
+    catch(e){$('zone-notice').textContent=e.message}finally{zoneBusy=false}
+   }
+   row.append(node('span',(state.lights[id]?.name||id)+' · '+mode),remove);card.append(row)
+  }
+  const apply=node('button','Activar zona');apply.disabled=!Object.keys(members).length
+  apply.onclick=()=>activateZone(name);card.append(apply);$('zone-cards').append(card)
+ }
+ $('zone-all').disabled=!Object.keys(zones).length
+}
+async function activateZone(zone){
+ if(zoneBusy||deviceBusy)return
+ zoneBusy=true;$('zone-notice').textContent='Activando luces…'
+ try{
+  const results=await api('zone-apply',{zone})
+  $('zone-notice').textContent=Object.entries(results).map(([id,r])=>(state.lights[id]?.name||id)+': '+(r.ok?'✓ ':'⚠ ')+r.message).join(' · ')
+ }catch(e){$('zone-notice').textContent=e.message}finally{zoneBusy=false}
+}
+$('zone-all').onclick=()=>activateZone(null)
 const chosen=[]
 function drawEffects(){
  $('error').textContent=''
@@ -513,6 +649,7 @@ $('tempo-form').onsubmit=e=>{e.preventDefault();command('tempo',{bpm:Number($('m
 $('reset').onclick=()=>command('tempo',{bpm:clock?.bpm||120,reset:true})
 $('auto').onclick=()=>command('auto')
 $('cancel').onclick=()=>command('cancel')
+page("home")
 poll()
 requestAnimationFrame(animate)
 </script>
